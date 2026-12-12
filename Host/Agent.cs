@@ -14,8 +14,12 @@ sealed partial class Agent : IDisposable
     string draft = "";
     long cooldown;
     (string Device, string Status, long Time) phone;
-    string LatestPreview(string source) => Inbox.Latest(db, source,
-        phone.Time > Now - 300 && db.Find(phone.Device) is { Kind: "device" } ? phone.Status : "");
+    string PhonePreviews(string source, string request)
+    {
+        var status = phone.Time > Now - 300 && db.Find(phone.Device) is { Kind: "device" } ? phone.Status : "";
+        string Read(string app) => Inbox.Latest(db, app, status, request);
+        return source == "Both" ? Read("WhatsApp") + "\n\n" + Read("Outlook") : Read(source);
+    }
     long expires, nextHealth, nextSample, nextClean, nextReview;
     CancellationTokenSource? work;
     bool stopped, paused;
@@ -351,8 +355,10 @@ sealed partial class Agent : IDisposable
                 {
                     if (q.Text.Length is > 0 and <= 480 && !Inbox.Private(q.Text))
                     {
-                        var id = "inbox-" + Hash($"{DateTime.Today:yyyyMMdd}|{q.Id}|{q.Text}")[..24];
-                        if (db.Find(id) == null) db.Add("chat", q.Id, $"{q.Id} · {q.Text}", digest: "inbox", id: id);
+                        var posted = long.TryParse(q.Digest, out var stamp) && stamp > 0 && stamp <= (Now + 300) * 1000 ? stamp : 0;
+                        var key = posted == 0 ? DateTime.Today.ToString("yyyyMMdd") : posted.ToString();
+                        var id = "inbox-" + Hash($"{key}|{q.Id}|{q.Text}")[..24];
+                        if (db.Find(id) == null) db.Add("chat", q.Id, $"{q.Id} · {q.Text}", due: posted, digest: "inbox", id: id);
                     }
                     return new(Status, [], [], [], [], [], Unchanged: true);
                 }
@@ -379,7 +385,7 @@ sealed partial class Agent : IDisposable
     const string Help = """
         /read path   /mkdir path   /delete path
         /discord alerts   /discord channels   /discord search words   /discord read #channel
-        /outlook   /whatsapp   /health   /processes   /inspect PID   /services   /windows   /focus PID
+        /outlook   /outlook desktop   /whatsapp   /health   /processes   /inspect PID   /services   /windows   /focus PID
         /remember text   /note name text   /undo operation-id
         /skill name /health   /run name   /in minutes /health
         /every minutes /health   /in minutes reminder text
@@ -389,13 +395,13 @@ sealed partial class Agent : IDisposable
     {
         if (text == "" || Tools.Sensitive(text)) return "Empty or sensitive text refused. Keep secrets out of chat.";
         var source = approved ? null : Inbox.Source(text, db, parent);
-        if (source is "Outlook" or "Both") return Queue(text, Now, parent, "read-" + source);
-        if (!approved && (source == "WhatsApp" ? LatestPreview(source) :
+        if (!approved && text == "/outlook desktop") return Queue(text, Now, parent, "classic-outlook");
+        if (!approved && (source != null ? PhonePreviews(source, text) :
             Inbox.Retry(text) ? "What should I check again?" : Tools.Thanks(text)) is string reply)
         {
             db.Atomic(() =>
             {
-                var id = db.Add("task", "Investigating", text, digest: source == null ? "" : "read-WhatsApp");
+                var id = db.Add("task", "Investigating", text, digest: source == null ? "" : "read-" + source);
                 db.RecordMessage(id, text, parent);
                 db.Move(db.Find(id)!, "Completed");
                 db.Add("chat", name, reply, digest: source == null ? "answer" : "inbox",
@@ -587,15 +593,10 @@ sealed partial class Agent : IDisposable
         string answer, status = "Completed", suggestion = "";
         bool discordRead = DiscordReads.Command(job.Body) != null || job.Status == "Approved" &&
             Change.Parse(job) is { Kind: "Discord" } actionRead && DiscordReads.Command("/discord " + actionRead.Content) != null;
-        bool outlook = job.Digest is "read-Outlook" or "read-Both" || job.Status == "Approved" && Change.Parse(job) is { Kind: "Check", Content: "/outlook" };
-        async Task<string> ReadMail()
+        bool outlook = job.Digest is "classic-outlook" or "read-Outlook" or "read-Both" || job.Status == "Approved" && Change.Parse(job) is { Kind: "Check", Content: "/outlook" };
+        string ReadPhone()
         {
-            var result = await Inbox.Outlook(ct);
-            lock (sync)
-            {
-                result ??= "I couldn’t reach classic Outlook. " + LatestPreview("Outlook");
-                return job.Digest == "read-Both" ? LatestPreview("WhatsApp") + "\n\n" + result : result;
-            }
+            lock (sync) return PhonePreviews(job.Digest == "read-Both" ? "Both" : "Outlook", job.Body);
         }
         bool review = job.Digest == "review";
         bool watch = job.Body.StartsWith("Watch · ") && job.Digest.Length == 16;
@@ -606,7 +607,8 @@ sealed partial class Agent : IDisposable
             ct.ThrowIfCancellationRequested();
             answer = job.Body switch
             {
-                _ when outlook => await ReadMail(),
+                _ when job.Digest == "classic-outlook" => await Inbox.Outlook(ct) ?? "I couldn’t reach classic Outlook.",
+                _ when outlook => ReadPhone(),
                 _ when job.Status == "Approved" => Change.Parse(job) switch
                 {
                     { Kind: "Check" } check => check.Content switch

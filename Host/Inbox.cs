@@ -9,6 +9,8 @@ static class Inbox
     public static string? Source(string text, Store db, string parent)
     {
         if (text == "/whatsapp") return "WhatsApp";
+        if (text == "/outlook") return "Outlook";
+        text = Regex.Replace(text, @"(?i)\b(?:on|from) (?:my |the )?(?:phone|android|mobile)\b|\b(?:phone(?:’s|'s)?|android|mobile)\s+", "").Trim();
         if (text.StartsWith('/') || Regex.IsMatch(text, @"(?i)\b(send|write|draft|delete|reply|forward|schedule|remind|watch|monitor|every|running|install|launch|status|how(?! about)|discord|gmail|settings|version|updates?|file|folder|don't|do not)\b"))
             return null;
         if (Regex.IsMatch(text, @"(?i)^(?:(?:and|what about|how about|any|my)\s+)*(?:e-?mails?|outlook|mail|inbox|whats\s*app)(?:\s+(?:and|&)\s+(?:e-?mails?|outlook|mail|inbox|whats\s*app))?(?:\s+please)?[?!. ]*$") ||
@@ -33,19 +35,24 @@ static class Inbox
 
     public static bool Retry(string text) => Regex.IsMatch(text, @"(?i)^(?:please )?(?:retry|try again|check again)(?: please)?[?.! ]*$");
 
-    public static string Latest(Store db, string source, string phone)
+    public static string Latest(Store db, string source, string phone, string request)
     {
-        var preview = db.Rows("kind='chat' and digest='inbox' and id like 'inbox-%' and status=$p0 order by rowid desc limit 1", source).FirstOrDefault();
-        if (preview == null)
+        int limit = Regex.IsMatch(request, @"(?i)\b(emails|messages|previews|recent)\b|^/outlook$") ? 5 : 1;
+        var previews = db.Rows("kind='chat' and digest='inbox' and id like 'inbox-%' and status=$p0 order by case when due>0 then due else created*1000 end desc,rowid desc limit $p1", source, limit);
+        if (previews.Length == 0)
         {
             if (phone == "") return $"I haven’t received any {source} previews. I can’t confirm the phone’s current settings.";
             if (!phone.EndsWith(source == "WhatsApp" ? "W-" : "-O") && !phone.EndsWith("WO"))
                 return $"{source} previews are off in Connected apps.";
             if (phone.StartsWith("previews:waiting:")) return $"{source} previews are enabled, but Android’s notification listener isn’t connected.";
-            return $"{source} previews are on. I haven’t received any yet.";
+            return $"{source} previews are on. I haven’t received any yet. Try Sync active notifications in Connected apps.";
         }
-        var received = DateTimeOffset.FromUnixTimeSeconds(preview.Created).ToLocalTime();
-        return $"Latest {source} preview · received {received:MMM d, HH:mm}\n{preview.Body[(source.Length + 3)..]}";
+        var rows = previews.Select(preview =>
+        {
+            var time = DateTimeOffset.FromUnixTimeMilliseconds(preview.Due > 0 ? preview.Due : preview.Created * 1000).ToLocalTime();
+            return $"{time:MMM d, HH:mm} · {preview.Body[(source.Length + 3)..]}";
+        });
+        return $"{source} · Synced phone previews\n" + string.Join("\n", rows);
     }
 
     public static async Task<string?> Outlook(CancellationToken ct)

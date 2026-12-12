@@ -336,7 +336,7 @@ public class Main extends Activity {
                     .setMessage("This clears the chat cache on this phone. You’ll need a new code to reconnect.")
                     .setNegativeButton("Cancel",null).setPositiveButton("Forget",(dialog,which)->{
                     if(waiting)return;
-                    Alerts.enable(this,false);alerts.edit().remove("seen").remove("WhatsApp").remove("Outlook").apply();getSystemService(NotificationManager.class).cancelAll();
+                    Alerts.enable(this,false);alerts.edit().remove("seen").remove("WhatsApp").remove("Outlook").remove("WhatsAppFailed").remove("OutlookFailed").remove("WhatsAppMissed").remove("OutlookMissed").apply();getSystemService(NotificationManager.class).cancelAll();
                     latest();link.clear();compose="";state=null;online=false;status.setText("Unpaired");render();
                 }).show());
                 list.addView(forget);
@@ -531,10 +531,21 @@ public class Main extends Activity {
         hint.setTextColor(0xffbdbdbd);list.addView(hint);
         action("Notification access",granted?"Manage  ›":"Allow  ›",()->startActivity(new android.content.Intent(
             android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
-        toggle("WhatsApp","WhatsApp",false).setEnabled(granted);
-        toggle("Outlook","Outlook",false).setEnabled(granted);
+        for(String app:new String[]{"WhatsApp","Outlook"}){
+            Switch control=toggle(app,app,false);
+            control.setEnabled(granted);
+            control.setOnCheckedChangeListener((v,on)->{
+                alerts.edit().putBoolean(app,on).remove(app+"Failed").remove(app+"Missed").apply();
+                render();
+            });
+        }
         if(granted){
-            list.addView(label(Inbox.connected?"Listening for new previews":"Waiting for Android to connect",14,false));
+            list.addView(label(Inbox.connected()?"Listening for new previews":"Waiting for Android to connect",14,false));
+            if(Inbox.connected() && (alerts.getBoolean("WhatsApp",false) || alerts.getBoolean("Outlook",false)))
+                action("Sync active notifications","Sync now",()->{
+                    Inbox.sync(true);
+                    Toast.makeText(this,"Checking visible notifications from enabled apps",Toast.LENGTH_SHORT).show();
+                });
             for(String app:new String[]{"WhatsApp","Outlook"}){
                 if(alerts.getBoolean(app,false) && alerts.getBoolean(app+"Failed",false))
                     list.addView(label(app+" · Last preview didn’t reach the desktop",14,false));

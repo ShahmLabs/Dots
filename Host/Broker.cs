@@ -57,7 +57,7 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         if (text.StartsWith("reminder ")) return "Remind me to " + text[9..];
         if (text.StartsWith("/remember ")) return "Remember " + text[10..];
         if (DiscordReads.Command(text) is string read) return "Check Discord · " + read;
-        if (text == "/outlook") return "Read five recent Outlook inbox senders and subjects";
+        if (text == "/outlook") return "Read synced Outlook previews from your phone";
         if (text.StartsWith("/app ")) return "Check whether " + text[5..] + " is running";
         if (text.StartsWith("/inspect ")) return "Inspect process " + text[9..];
         if (text.StartsWith("/note ")) return "Create note " + text[6..].Split(' ')[0] + (text.EndsWith(" {result}") ? " from the previous result" : "");

@@ -110,6 +110,7 @@ final class Link {
             }
             if(pair) save("pair",v[0]+" "+v[1]+" "+state.getString("Secret"));
             state.remove("Secret");
+            if(op.equals("state"))Inbox.sync(false);
             if(written!=null && !state.optBoolean("Unchanged") && state.optString("Draft").isEmpty() && !state.toString().equals(read("cache"))) save("cache",state.toString());
             return state;
         }

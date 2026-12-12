@@ -117,7 +117,17 @@ using (var a = Start())
             Inbox.Source("what is new Outlook?", db, "") == null, "mail and app status are distinct");
     }
     Check(a.Handle(new("monitor-server", "on", Token: paired.Secret), false).Notice == "Action unavailable.", "server monitoring is desktop only");
-    Check(Send("/outlook").Approvals.Length == 0, "Outlook read runs directly");
+    var missed = incoming with { Id = "Outlook", Text = "Earlier mail", Digest = ((Store.Now - 60) * 1000).ToString() };
+    a.Handle(missed, false);
+    a.Handle(missed, false);
+    var mail = Send("email?");
+    Check(mail.Chat.Last().Body.EndsWith("Other app") && mail.Chat[^2].Receipt == "Responded" && mail.Approvals.Length == 0,
+        "email reads the latest phone preview immediately even after delayed delivery");
+    var combined = Send("check my phone’s outlook and whatsapp").Chat.Last().Body;
+    Check(combined.Contains("Alex · See you soon") && combined.Contains("Other app"), "combined phone check reads both apps");
+    var recent = Send("/outlook").Chat.Last().Body;
+    Check(recent.Contains("Earlier mail") && recent.IndexOf("Earlier mail") == recent.LastIndexOf("Earlier mail") &&
+        recent.IndexOf("Other app") < recent.IndexOf("Earlier mail"), "Outlook lists synced phone previews once in notification order");
     Check(Rejected(new("pair", code, "copy")) && Rejected(new("state")), "one-time pairing and unauthorized access");
     Check(a.Handle(new("state", Token: paired.Secret), false).Memory.Length == 1, "paired client synchronized");
     var synced = a.Handle(new("state", Token: paired.Secret), false).Chat;
