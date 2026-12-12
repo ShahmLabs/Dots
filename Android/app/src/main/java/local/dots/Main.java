@@ -141,6 +141,7 @@ public class Main extends Activity {
     void grow(LinearLayout parent,View child){parent.addView(child,new LinearLayout.LayoutParams(0,-2,1));}
     @Override protected void onActivityResult(int request,int result,android.content.Intent intent){
         super.onActivityResult(request,result,intent);
+        Updates.permissionResult(this,link,request);
         var scan=com.google.zxing.integration.android.IntentIntegrator.parseActivityResult(request,result,intent);
         if(scan==null || scan.getContents()==null || link==null || link.paired())return;
         String code=scan.getContents();
@@ -223,6 +224,10 @@ public class Main extends Activity {
                 section("On this device");
                 action("Notifications","›",()->go("Notifications"));
                 action("Connected apps","›",()->go("Connected apps"));
+                section("App updates");
+                toggle("Automatic updates","automaticUpdates",true);
+                action("Check for updates","›",()->Updates.check(this,link,true));
+                action("Install permission","›",()->Updates.settings(this));
                 section("Desktop connection");
                 TextView forget=label("Forget this host",16,false);forget.setTextColor(0xffff9d98);
                 forget.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Forget this host?")
@@ -343,6 +348,7 @@ public class Main extends Activity {
                 runOnUiThread(()->{
                     waiting=false;if(chat)sending=false;
                     if(isDestroyed())return;
+                    if(op.equals("pair") || op.equals("state"))Updates.check(this,link,false);
                     if(next.optBoolean("Unchanged")){draft(next.optString("Draft"));return;}
                     boolean refresh=!online || op.equals("send") || !(tab.equals("Device") && op.equals("state")) && !next.toString().equals(previous);
                     if(op.equals("pair"))alerts.edit().remove("seen").apply();
@@ -488,10 +494,10 @@ public class Main extends Activity {
     }
     boolean resumed;
     final Runnable poll=new Runnable(){public void run(){send("state","",null);handler.postDelayed(this,state!=null && state.optString("Status").matches("Queued|Investigating|Responding")?90:2800);}};
-    protected void onResume(){super.onResume();resumed=true;showPage();
+    protected void onResume(){super.onResume();resumed=true;showPage();Updates.visible(this);
         if(tab.equals("Notifications") || tab.equals("Connected apps"))render();
         if(alerts.getBoolean("background",false) && link!=null && link.paired() && getSystemService(NotificationManager.class).areNotificationsEnabled())Alerts.enable(this,true);
         lastMotion="";animateFace(status.getText().toString());handler.post(poll);}
-    protected void onPause(){Alerts.visible="";resumed=false;if(motion!=null)motion.cancel();handler.removeCallbacks(poll);super.onPause();}
+    protected void onPause(){Updates.visible(null);Alerts.visible="";resumed=false;if(motion!=null)motion.cancel();handler.removeCallbacks(poll);super.onPause();}
     protected void onDestroy(){io.shutdown();super.onDestroy();}
 }

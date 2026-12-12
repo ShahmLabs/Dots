@@ -109,6 +109,7 @@ public final class Alerts extends Service {
                 if(link==null)link=new Link(this);
                 if(!link.paired()){stopSelf();return;}
                 JSONObject data=link.call("state","",version,"",null);
+                Updates.check(this,link,false);
                 version=data.optString("Version");
                 main.post(()->{
                     if(closed)return;

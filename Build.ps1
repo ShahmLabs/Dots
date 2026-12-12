@@ -1,7 +1,8 @@
 param([string]$Gradle='gradle')
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
-$release = Join-Path $PSScriptRoot 'dist\Dots-0.5.8'
+$version = (Select-String -Path Android/app/build.gradle -Pattern "versionName '([^']+)'").Matches.Groups[1].Value
+$release = Join-Path $PSScriptRoot "dist\Dots-$version"
 New-Item -ItemType Directory -Force $release | Out-Null
 dotnet run --project Checks -c Release | Tee-Object -FilePath "$release\checks.txt"
 if ($LASTEXITCODE) { throw 'Checks failed' }
@@ -28,4 +29,11 @@ try {
     }
 } finally { $zip.Dispose() }
 Move-Item -LiteralPath ($archive+'.tmp') -Destination $archive -Force
+$metadata = Get-Content Android/app/build/outputs/apk/debug/output-metadata.json -Raw | ConvertFrom-Json
+$code = [int]$metadata.elements[0].versionCode
+if ($metadata.applicationId -ne 'local.dots' -or $code -le 0) { throw 'Invalid Dots APK metadata' }
+$updates = Join-Path $PSScriptRoot 'Data\updates'
+New-Item -ItemType Directory -Force $updates | Out-Null
+Copy-Item "$release\Dots.apk" "$updates\$code.tmp"
+Move-Item -LiteralPath "$updates\$code.tmp" -Destination "$updates\$code.apk" -Force
 Write-Output $archive

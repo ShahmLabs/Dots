@@ -101,11 +101,35 @@ async Task Serve(Stream stream, bool local)
                 await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = cert }, timeout.Token);
             var request = await Wire.Read<Request>(stream, 16384, timeout.Token);
             var state = agent.Handle(request, local);
-            await Wire.Write(stream, state, timeout.Token);
+            if (!local && request.Op == "android-update")
+            {
+                timeout.CancelAfter(120000);
+                await AndroidUpdate(stream, request.Id, timeout.Token);
+            }
+            else await Wire.Write(stream, state, timeout.Token);
         }
         catch (Exception ex) { Console.Error.WriteLine("Request refused · " + ex.GetType().Name); }
         finally { if (!local) capacity.Release(); }
 }
+async Task AndroidUpdate(Stream stream, string installed, CancellationToken token)
+{
+    if (!int.TryParse(installed, out var current) || current <= 0) throw new InvalidDataException();
+    var folder = Path.Combine(root, "updates");
+    var latest = Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "*.apk")
+        .Select(path => int.TryParse(Path.GetFileNameWithoutExtension(path), out var n) ? n : 0)
+        .DefaultIfEmpty().Max() : 0;
+    if (latest <= current)
+    {
+        await Wire.Write(stream, new { Size = 0 }, token);
+        return;
+    }
+    await using var file = File.OpenRead(Path.Combine(folder, $"{latest}.apk"));
+    var hash = Convert.ToHexString(await SHA256.HashDataAsync(file, token));
+    file.Position = 0;
+    await Wire.Write(stream, new { Size = file.Length, Code = latest, Sha256 = hash }, token);
+    await file.CopyToAsync(stream, token);
+}
+
 static X509Certificate2 Certificate(string path)
 {
     if (!File.Exists(path))

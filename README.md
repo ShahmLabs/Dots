@@ -72,4 +72,10 @@ Run Windhawk.ps1 only to generate a review copy of your local Dynamic Island for
 
 Use Settings → Connected devices → Back up local data for a same-user database snapshot. Copy Notes and Skills separately. Stop the host before changing versions or restoring files. Pause work, exit the client and stop Dots.Host in Task Manager. Keep the old Data folder intact. Create a new Data folder and copy a backup into it as dots.db, plus the desired settings, Notes and Skills. Backups cancel queued work and invalidate device pairings and pending approvals. Pair again. To roll back, stop the new version and use the earlier binaries with the preserved profile. Never merge database sidecar files across versions.
 
+## Android updates
+
+Install Dots.apk once and pair it. In Dots Settings → App updates → Install permission, allow updates from Dots. With Automatic updates enabled, Dots checks the paired PC when it connects and hourly while connected. Enable Background messages to keep checking when the app is closed. Android may still require confirmation. Check for updates runs a manual check even with automatic updates off.
+
+For a new APK, increment versionCode and versionName in Android/app/build.gradle and run Build.ps1 with the same signing key. The build publishes the APK to Data/updates under its numeric version code. The running host serves the highest code to paired devices without a restart. Dots verifies the download hash, package name, version and signing certificate before installing.
+
 To rebuild from a clean Git checkout use PowerShell 7, .NET 8 SDK, JDK 21, Gradle 8.11.1 and ANDROID_HOME with SDK 35 and build tools 35.0.0. Close running builds first. Run `./Build.ps1` with Gradle on PATH or supply -Gradle with the full path to gradle.bat. The release contains self-contained Windows x64 binaries, the APK, checks, hashes and a source archive from HEAD.

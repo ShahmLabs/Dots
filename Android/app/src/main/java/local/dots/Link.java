@@ -52,6 +52,9 @@ final class Link {
     void clear(){prefs.edit().clear().apply();}
 
     JSONObject call(String op,String text,String id,String digest,Runnable written) throws Exception {
+        return call(op,text,id,digest,written,null);
+    }
+    JSONObject call(String op,String text,String id,String digest,Runnable written,File apk) throws Exception {
         boolean pair=op.equals("pair");
         String[] v=(pair?text:read("pair")).trim().split("\\s+");
         if(v.length!=3 || !v[0].matches("[0-9.]+") || !v[1].matches("[0-9A-F]{64}")) throw new IOException();
@@ -84,6 +87,24 @@ final class Link {
                 bytes.write(b);
             }
             JSONObject state=new JSONObject(bytes.toString("UTF-8"));
+            if(apk!=null){
+                long size=state.getLong("Size");
+                if(size==0)return state;
+                if(size<0 || size>67108864)throw new IOException();
+                s.setSoTimeout(30000);
+                MessageDigest sha=MessageDigest.getInstance("SHA-256");
+                try(OutputStream out=new DigestOutputStream(new FileOutputStream(apk),sha)){
+                    byte[] buffer=new byte[32768];
+                    while(size>0){
+                        int count=in.read(buffer,0,(int)Math.min(buffer.length,size));
+                        if(count<0)throw new EOFException();
+                        out.write(buffer,0,count);size-=count;
+                    }
+                }
+                if(!String.format(java.util.Locale.ROOT,"%064X",new java.math.BigInteger(1,sha.digest())).equals(state.getString("Sha256")))
+                    throw new IOException();
+                return state;
+            }
             if(pair) save("pair",v[0]+" "+v[1]+" "+state.getString("Secret"));
             state.remove("Secret");
             if(written!=null && !state.optBoolean("Unchanged") && state.optString("Draft").isEmpty() && !state.toString().equals(read("cache"))) save("cache",state.toString());

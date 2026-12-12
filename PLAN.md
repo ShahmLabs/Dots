@@ -8,7 +8,8 @@
 ## 2. Dots desktop and Android
 
 - [ ] Use clean Markdown, including inline code and code blocks where appropriate.
-- [ ] Add client-side updates for the Windows EXE and Android APK.
+- [x] Deliver in-place Android APK updates from the paired backend.
+- [ ] Add client-side updates for the Windows EXE.
 - [ ] On first launch, explain and request the permissions needed by the APK.
 - [ ] Keep one synchronized conversation across Dots devices. Exclude Discord bot conversations.
 - [ ] Replace default-looking Android controls with a consistent dark interface.
