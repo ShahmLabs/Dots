@@ -1,6 +1,6 @@
-# Dots 0.5.4
+# Dots 0.5.5
 
-Dots can suggest daily prompts for checks you repeat across several days. The Android app remains at 0.5.1.
+Dots now explains approved results and uses the desktop pause thresholds for PC health reports. The Android app remains at 0.5.1.
 
 ## Start
 
