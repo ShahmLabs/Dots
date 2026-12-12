@@ -4,6 +4,21 @@ using System.Text.RegularExpressions;
 
 static class DiscordSearch
 {
+    internal static bool PageRequest(string question) =>
+        Regex.IsMatch(question, @"(?i)^(?:next(?: page)?|more|previous(?: page)?|page[: ]\d{1,4})[.!? ]*$");
+
+    internal static string? TurnPage(string original, string question)
+    {
+        if (!PageRequest(question)) return null;
+        var number = Regex.Match(question, @"\d+");
+        const string marker = @"(?i)(?<!\S)page:(\d+)\b";
+        var current = Regex.Match(original, marker);
+        int page = current.Success && int.TryParse(current.Groups[1].Value, out var n) ? n : 1;
+        page = number.Success ? int.Parse(number.Value) :
+            page + (question.StartsWith("previous", StringComparison.OrdinalIgnoreCase) ? -1 : 1);
+        return Regex.Replace(original, marker, "").TrimEnd('?', '.', '!', ' ') + $" page:{Math.Max(1, page)}";
+    }
+
     public static SearchGuildMessages? Parse(string text, ulong owner, int pageSize, out int page)
     {
         page = 1;

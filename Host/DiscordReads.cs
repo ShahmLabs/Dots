@@ -43,7 +43,14 @@ static class DiscordReads
         if (link.Success && link.Groups[3].Success)
         {
             var target = string.Join("/", link.Groups.Cast<Group>().Skip(1).Select(g => g.Value));
-            return Regex.IsMatch(text, @"(?i)\breplies\b") ? "replies " + target : "message " + target;
+            if (Regex.IsMatch(text, @"(?i)\breplies\b"))
+            {
+                var page = Regex.Match(text, @"(?i)\bpage:\d+\b");
+                return "replies " + target + (page.Success ? " " + page.Value : "");
+            }
+            if (Regex.IsMatch(text, @"(?i)\b(context|around|surrounding)\b")) return "context " + target;
+            if (filter is "reactions" or "polls") return filter + " " + target;
+            return "message " + target;
         }
         var filters = Regex.Matches(NormalizeFilters(text), @"(?i)(?<!\S)(?:(?:from|mentions|replies|after|before|on|pinned|page):\S+|today|yesterday)\b>?")
             .Select(m => m.Value.TrimEnd('?', '.', '!')).ToArray();
@@ -113,12 +120,14 @@ static class DiscordReads
         }
         ulong messageId = 0;
         ITextChannel[] selected = rooms;
-        bool scoped = parts.Length > 1 && (parts[1].StartsWith('#') || action is "message" or "replies");
+        bool linked = action is "message" or "replies" or "context" ||
+            action is "reactions" or "polls" && parts.Length > 1 && !parts[1].StartsWith('#');
+        bool scoped = parts.Length > 1 && (parts[1].StartsWith('#') || linked);
         if (scoped)
         {
             var target = parts[1].TrimStart('#').Split('/');
             if (target.Length > 1 && target[0] != guild.Id.ToString()) return "That link belongs to another server.";
-            if (action is "message" or "replies" && (target.Length != 3 || !ulong.TryParse(target[2], out messageId))) return "Please send a valid Discord message link.";
+            if (linked && (target.Length != 3 || !ulong.TryParse(target[2], out messageId))) return "Please send a valid Discord message link.";
             string key = target.Length > 1 ? target[1] : target[0];
             var matches = new List<ITextChannel>();
             foreach (var channel in key.Split(','))
@@ -161,10 +170,20 @@ static class DiscordReads
             if (m.Author.Id == self && messageId == 0 && !indexed) return;
             var poll = (m as IUserMessage)?.Poll;
             string body = DiscordBot.Body(m);
-            if (poll is { } vote) body += " Poll · " + vote.Question.Text;
+            if (poll is { } vote)
+            {
+                var answers = vote.Answers.Select(answer =>
+                {
+                    var label = answer.PollMedia.Text ?? answer.PollMedia.Emoji?.Name;
+                    var count = vote.Results?.AnswerCounts.FirstOrDefault(a => a.AnswerId == answer.AnswerId).Count;
+                    return count == null ? label : $"{label} ({count})";
+                });
+                body = $"Poll · {vote.Question.Text} · {string.Join(", ", answers)} " + body;
+            }
             if (m.Attachments.Count > 0) body += " Files · " + string.Join(", ", m.Attachments.Select(a => a.Filename));
             if (m.Stickers.Count > 0) body += " Stickers · " + string.Join(", ", m.Stickers.Select(s => s.Name));
-            if (m.Reactions.Count > 0) body += " Reactions · " + string.Join(", ", m.Reactions.Select(r => $"{r.Key.Name} ×{r.Value.ReactionCount}"));
+            if (m.Reactions.Count > 0 && action is "reactions" or "message")
+                body = "Reactions · " + string.Join(", ", m.Reactions.Select(r => $"{r.Key.Name} ×{r.Value.ReactionCount}")) + " · " + body;
             bool incident = DiscordBot.Incident(body) || Regex.IsMatch(body, @"(?i)Kuma\s*\|\s*Down\b");
             bool recovery = Regex.IsMatch(body, @"(?i)\b(resolved|recovered|back online|restored|fixed|up again)\b|Kuma\s*\|\s*Up\b");
             if (Sensitive(body) || string.IsNullOrWhiteSpace(body) ||
@@ -173,6 +192,9 @@ static class DiscordReads
                 action == "reactions" && m.Reactions.Count == 0) return;
             string excerpt = Regex.Replace(Regex.Replace(body, @"<[@#][!&]?\d+>|\b\d{17,20}\b|[*\x60_\[\]<>|]", " "), @"\s+", " ").Trim();
             if (excerpt.Length == 0) return;
+            if (linksOnly && action == "reactions") excerpt = $"{m.Reactions.Sum(r => r.Value.ReactionCount)} reactions";
+            if (linksOnly && action == "polls" && poll is { } current)
+                excerpt = current.Results is { } results ? $"{results.AnswerCounts.Sum(a => (long)a.Count)} votes · {(results.IsFinalized ? "final" : "in progress")}" : "Poll · results unavailable";
             if (!linksOnly)
             {
                 var source = Regex.Replace($"{m.Author.Username} · #{m.Channel.Name}", @"[\r\n\x60<>@*\[\]]", "");
@@ -187,9 +209,8 @@ static class DiscordReads
         limit.CancelAfter(TimeSpan.FromSeconds(40));
         if (indexed)
         {
-            var term = action == "replies" ? $"reply:{messageId}" : scoped ? parts[2] : command[(action.Length + 1)..];
+            var term = action == "replies" ? $"reply:{messageId} {parts.ElementAtOrDefault(2)}" : scoped ? parts[2] : command[(action.Length + 1)..];
             if (action.StartsWith("history-")) action = action[8..];
-            if (action == "reactions") return "Discord omits reactions from historical search. Try reactions #channel for recent activity.";
             var query = DiscordSearch.Parse(term, owner, action is "summary" or "alerts" or "files" or "links" or "polls" ? 25 : 5, out int page);
             if (query == null) return "Check the search filters. Use a user mention, a valid page and dates like before:2026-12-01.";
             if (scoped) query.ChannelIds = selected.Select(c => c.Id).ToArray();
@@ -198,12 +219,22 @@ static class DiscordReads
             try { data = await DiscordSearch.Fetch(guild, query, limit.Token); }
             catch (Discord.Net.HttpException) { return "Discord couldn’t run that search. Check my history access and search filters."; }
             if (data.IndexNotYetAvailable) return "Discord is still indexing this server. Try that search again shortly.";
+            int unavailable = 0;
             foreach (var message in data.Messages)
             {
                 if (scoped && !selected.Any(r => r.Id == message.Channel.Id)) continue;
-                Add(message);
+                if (action != "reactions") { Add(message); continue; }
+                // Indexed hits omit reaction counts. Fetch only the five candidates on this page.
+                try
+                {
+                    var full = await message.Channel.GetMessageAsync(message.Id, options: new RequestOptions { CancelToken = limit.Token });
+                    if (full != null) Add(full);
+                    else unavailable++;
+                }
+                catch (Discord.Net.HttpException) { unavailable++; }
             }
             scope = $" Page {page} · {data.Messages.Count} indexed results checked.";
+            if (unavailable != 0) scope += $" {unavailable} unavailable for reaction lookup.";
             if (query.Offset.Value + query.Limit.Value <= 9975 && data.TotalResults > query.Offset.Value + query.Limit.Value) scope += $" Use page:{page + 1} for more.";
             if (data.DoingDeepHistoricalIndex) scope += " Discord is still indexing older messages.";
         }
@@ -216,7 +247,9 @@ static class DiscordReads
                 {
                     var options = new RequestOptions { CancelToken = limit.Token };
                     IEnumerable<IMessage> messages;
-                    if (messageId != 0)
+                    if (action == "context")
+                        messages = await room.GetMessagesAsync(messageId, Direction.Around, 5, options: options).FlattenAsync();
+                    else if (messageId != 0)
                     {
                         var message = await room.GetMessageAsync(messageId, options: options);
                         messages = message == null ? [] : [message];
@@ -254,10 +287,11 @@ static class DiscordReads
                 if (summary != "") headline = summary + "\n" + headline;
             }
         }
+        if (action == "context") shown = recent.OrderBy(x => x.time);
         string result = headline + scope;
         foreach (var x in shown)
         {
-            var detail = linksOnly ? PublicDetail(x.excerpt, x.incident, x.recovery) : x.excerpt;
+            var detail = linksOnly && action is not ("reactions" or "polls") ? PublicDetail(x.excerpt, x.incident, x.recovery) : x.excerpt;
             string row = $"\n\n{x.time.LocalDateTime:MMM d, HH:mm} · {detail}\nRefrence: {x.url}";
             if (result.Length + row.Length > 1850) break;
             result += row;
@@ -283,7 +317,8 @@ static class DiscordReads
         • summarize #channel yesterday, before:YYYY-MM-DD, on:YYYY-MM-DD
         • channels, threads, archived threads #channel, forums, voice, permissions #channel
         • server, roles, events, emojis, stickers
-        • Paste a message link for its source.
+        • Paste a message link or ask for context around it.
+        • Reply to a public search with next page or previous page.
 
         Use /dots for a private one-time question or status. Public answers stay in #agent. History checks cover up to 50 messages per readable channel or active thread.
         """;

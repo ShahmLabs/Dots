@@ -313,6 +313,12 @@ using (var agent = Planner())
         await agent.DiscordReply("summarize #system-alerts", true, default) == "summary #system-alerts|False",
         "channel mentions, reply context and private summaries route to Discord before the model");
     const string messageUrl = "https://discord.com/channels/123456789012345678/123456789012345678/123456789012345678";
+    Check(DiscordReads.Command("reactions on " + messageUrl, true) == "reactions 123456789012345678/123456789012345678/123456789012345678" &&
+        DiscordReads.Command("context around " + messageUrl, true) == "context 123456789012345678/123456789012345678/123456789012345678" &&
+        DiscordReads.Command("replies to " + messageUrl + " page:2", true) == "replies 123456789012345678/123456789012345678/123456789012345678 page:2",
+        "context and reply pages stay anchored to the linked message");
+    Check((await agent.DiscordReply("next page", true, default))?.Contains("aren’t saved") == true,
+        "one-time questions do not reuse public searches");
     Check(await agent.DiscordReply(messageUrl, true, default) == "message 123456789012345678/123456789012345678/123456789012345678|False" &&
         DiscordReads.Sensitive(messageUrl + " password") && agent.Handle(new("state"), true).Chat.Length == countBefore,
         "message links are readable privately without treating unrelated sensitive text as safe");
@@ -416,6 +422,11 @@ using (var store = new Store(Path.Combine(root, "patterns", "dots.db")))
     agent.Tick();
     Check(Read().Approvals.Length == 0 && Read().Tasks.Any(t => t.Title.StartsWith("Approved")), "approved routine proceeds without another prompt");
 }
+Check(DiscordSearch.TurnPage("search #alerts outage from:bots", "next page") == "search #alerts outage from:bots page:2" &&
+    DiscordSearch.TurnPage("summary #ops yesterday page:3", "previous") == "summary #ops yesterday page:2" &&
+    DiscordSearch.TurnPage("search #ops timeout page:2", "page 5") == "search #ops timeout page:5" &&
+    DiscordSearch.TurnPage("search #ops timeout", "show me something else") == null &&
+    DiscordReads.Command("reactions #news yesterday", true) == "history-reactions #news yesterday", "page navigation preserves search filters and scope");
 var discordHistory = DiscordSearch.Parse("outage from:me mentions:<@123456789012345678> after:2025-05-01 before:2025-05-03 page:2", 42, 5, out var historyPage);
 Check(discordHistory != null && discordHistory.AuthorIds.Value.Single() == 42 && discordHistory.UserMentionIds.Value.Single() == 123456789012345678 &&
     discordHistory.Content.Value == "outage" && discordHistory.MinMessageId.Value < discordHistory.MaxMessageId.Value &&

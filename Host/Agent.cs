@@ -121,6 +121,9 @@ sealed partial class Agent : IDisposable
         try
         {
             var request = question.Split("\n\nMy reply refers to your message: ", 2)[0];
+            if (DiscordSearch.PageRequest(request))
+                return direct ? "Repeat your private search with page:2. Private questions aren’t saved." :
+                    "Reply to a recent search result, or repeat your search with page:2.";
             var query = DiscordReads.Command(request, inDiscord: true);
             if (query == "help") return DiscordReads.Help;
             if (query != null) return await ReadDiscord(query, ct, linksOnly: !direct);

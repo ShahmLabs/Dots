@@ -148,6 +148,8 @@ static class DiscordBot
             var sent = await Post(room.Id, original.Id, change.Content, cancel);
             return $"[Posted in #agent](https://discord.com/channels/{guildId}/{AgentChannel}/{sent.Id}).";
         });
+        // Public page navigation is tied to the exact bot response, never a private /dots question.
+        var searches = new Dictionary<ulong, string>();
         client.MessageReceived += message =>
         {
             if (!registered || ct.IsCancellationRequested || message.Channel is not SocketGuildChannel room ||
@@ -167,9 +169,25 @@ static class DiscordBot
             if (reference != null && !replying && Regex.IsMatch(question, @"(?i)\b(this|that|summari[sz]e|explain|check|read)\b") &&
                 !question.Contains("<#") && !question.Contains("discord.com/channels/"))
                 question += $" https://discord.com/channels/{guildId}/{room.Id}/{reference.Id}";
-            if (replying && question.Length is > 0 and < 900)
+            if (replying && DiscordSearch.PageRequest(question))
+            {
+                lock (searches)
+                    if (searches.TryGetValue(reference!.Id, out var previous))
+                        question = DiscordSearch.TurnPage(previous, question)!;
+            }
+            string request = question;
+            if (replying && !DiscordSearch.PageRequest(request) && question.Length is > 0 and < 900)
                 question += "\n\nMy reply refers to your message: " + reference!.Content[..Math.Min(240, reference.Content.Length)];
-            _ = Dispatch(question, false, answer => Post(room.Id, message.Id, answer, ct));
+            _ = Dispatch(question, false, async answer =>
+            {
+                var sent = await Post(room.Id, message.Id, answer, ct);
+                if (!answer.Contains("indexed results checked.") || DiscordReads.Command(request, true) == null) return;
+                lock (searches)
+                {
+                    if (searches.Count >= 32) searches.Remove(searches.Keys.Min());
+                    searches[sent.Id] = request;
+                }
+            });
             return Task.CompletedTask;
         };
         client.SlashCommandExecuted += async command =>
