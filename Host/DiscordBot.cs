@@ -10,15 +10,17 @@ static class DiscordBot
         => !bot && owner != 0 && guild != 0 && owner == author && guild == sourceGuild;
 
     static readonly Regex Problem = new(@"\b(outage|unreachable|unavailable|offline|crash(?:ed|ing)?|broken|failed|failing|failure|critical|timed? out|timeout|not working|(?:server|service|site|app|api|website|bot|database) (?:is )?down|(?:http |error )50[0234]|50[0234] error)\b|متعطل|مش شغال|عطل|توقف عن العمل", RegexOptions.IgnoreCase);
-    static readonly Regex ZeroCounts = new(@"(?i)\b(?:critical(?: events)?|failures?|errors?|failed|timeouts?)\W{1,12}0\b|\b(?:no|zero|0)\s+(?:critical(?: events)?|failed|failures?|errors?|timeouts?)\b");
+    static readonly Regex RoutineText = new(@"(?i)\bcritical event monitor\b|\b(?:critical(?: events)?|failures?|errors?|failed|timeouts?)\W{1,12}0\b|\b(?:no|zero|0)\s+(?:critical events|critical(?! events\b)|failed|failures?|errors?|timeouts?)\b(?!\W{1,12}[1-9])");
+    static readonly Regex AppFailure = new(@"(?i)\b(?:unhandled (?:[\w.]+ )?exception|application error|application crash|(?:event )?level\W{1,12}error)\b");
     static string Body(IMessage message) => string.Join("\n", new[] { message.Content }.Concat(
-        message.Embeds.SelectMany(e => new[] { e.Title, e.Description }.Concat(e.Fields.Select(f => f.Value))))).Trim();
+        message.Embeds.SelectMany(e => new[] { e.Title, e.Description }.Concat(e.Fields.Select(f => $"{f.Name}: {f.Value}"))))).Trim();
 
-    public static bool Incident(string body) => body.Length is > 0 and <= 4000 && Problem.IsMatch(ZeroCounts.Replace(body, "")) &&
+    public static bool Incident(string body) => body.Length is > 0 and <= 4000 && (Problem.IsMatch(RoutineText.Replace(body, "")) || AppFailure.IsMatch(body)) &&
         !Regex.IsMatch(body, @"(?i)\b(resolved|fixed|recovered|back online|no longer|false alarm|test alert)\b") && !Tools.Sensitive(body);
 
     public static string Draft(string body) =>
         Regex.IsMatch(body, @"[\u0600-\u06FF]") ? "هل المشكلة ما زالت مستمرة؟ أي خدمة تأثرت ومتى بدأت؟" :
+        AppFailure.IsMatch(body) ? "Did the application restart successfully, or is the same error still happening?" :
         Regex.IsMatch(body, @"(?i)\b(502|503|504|timed? out|timeout)\b") ?
         "Is the request timing out every time or only occasionally? Which service and approximate time should we check?" :
         Regex.IsMatch(body, @"(?i)\b(backup|backups)\b") ?

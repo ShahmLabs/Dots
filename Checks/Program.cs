@@ -234,6 +234,12 @@ using (var agent = Planner())
     agent.Handle(new("observe", "off"), true);
     Check(!State().ObserveApps && store.Scalar("select count(*) from entries where kind='sample'") == "0", "disabling observation clears samples");
 }
+const string scan = "**Windows Alerts | Critical Event Monitor**\nLog: Application Alerted events: 0 Routine suppressed: 0 Critical events: 0";
+const string failure = "Event ID: 1026 Source: .NET Runtime Level: Error\nThe process was terminated due to an unhandled exception.";
+Check(!DiscordBot.Incident(scan) && DiscordBot.Incident(scan.Replace("Critical events: 0", "Critical events: 1")) &&
+    DiscordBot.Incident(failure) && DiscordBot.Incident(scan + "\n" + failure) &&
+    DiscordBot.Draft(failure).Contains("restart") && !DiscordBot.Incident("Resolved: " + failure),
+    "ignore Windows monitor headings but recognize application failures and recovery");
 Check(!DiscordBot.Incident("Critical events: 0, errors: 0") && DiscordBot.Incident("Critical events: 0, backup failed") &&
     DiscordBot.Draft("Backup failed").Contains("last successful backup"), "distinguish routine counts and actual failures");
 Check(DiscordBot.Incident("The API is down") && DiscordBot.Incident("الخادم مش شغال") &&
