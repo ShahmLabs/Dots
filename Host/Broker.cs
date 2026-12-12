@@ -52,12 +52,28 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         if (c.Kind is not ("Note" or "Skill") || c.Before != "absent" || Version(Target(c)) != Hash(c.Content)) return "Target has changed.";
         return Queue(c with { Before = Hash(c.Content) });
     }
+    public static string Describe(string text)
+    {
+        if (text.StartsWith("/remember ")) return text[10..];
+        var parts = text.Split(' ', 3);
+        if (parts.Length == 3 && parts[0] is "/in" or "/every" or "/watch")
+            return (parts[0] == "/in" ? "In " : "Every ") + parts[1] + " min · " + Describe(parts[2]);
+        return text switch { "/health" => "Check computer health", "/services" => "Check my homelab", "/processes" => "Review running apps", "/windows" => "List desktop windows", _ => text };
+    }
     public string Suggest(string command)
     {
+        if (command.StartsWith("/discord "))
+        {
+            var external = Discord.Preview(root, command[9..]);
+            return external == null ? "Discord is disconnected or the request is unsupported." : Queue(external);
+        }
+        if (command.StartsWith("/focus ")) return Focus(command[7..]);
+        if (command.StartsWith("/research ") && Regex.IsMatch(command[10..], @"^[\p{L}\p{N} ,()'-]{2,120}$") && !Tools.Sensitive(command))
+            return Queue(new("Research", "Search Wikipedia", command[10..], "en.wikipedia.org"));
         if (command.StartsWith("/note ")) return Propose("Note", command[6..]);
         if (command.StartsWith("/remember ") && command[10..].Trim() != "")
             return Queue(new("Memory", "Save preference", command, "internal"));
-        if (Regex.IsMatch(command, @"^/(in|every) ([1-9][0-9]{0,3}) (/(health|services|processes)|[^/\s].*)$") &&
+        if (Regex.IsMatch(command, @"^/(in|every|watch) ([1-9][0-9]{0,3}) (/(health|services|processes)|[^/\s].*)$") &&
             int.Parse(command.Split(' ')[1]) <= 1440)
             return Queue(new("Schedule", "Schedule work", command, "internal"));
         return "I couldn't validate the suggested command. Try /help.";
@@ -69,19 +85,27 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         var id = Random(8);
         long due = Now + 300;
         db.Add("approval", "Pending", c.Json, due, c.Digest(id, due), id);
-        return "Review the exact change in Approvals.";
+        return "Review the proposed change before I go ahead.";
     }
     public Item Preview(Entry e)
     {
         var c = Change.Parse(e);
         bool add = c.Before == "absent";
+        if (c.Kind == "Discord")
+        {
+            var effect = c.Content == "read" ? "Read five messages into chat." :
+                "Visible to channel members. Notifications cannot be recalled. Remove manually in Discord.";
+            return new(e.Id, "Discord · channel " + c.Name, $"{effect}\n{e.Id} · Expires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest);
+        }
+        if (c.Kind == "Research")
+            return new(e.Id, c.Name, $"Send this topic to en.wikipedia.org for public sources. A sent query cannot be withdrawn.\n{e.Id} · Expires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest);
         if (c.Kind == "Focus")
             return new(e.Id, "Switch to " + c.Name, $"Desktop window · PID {c.Content}\nBring this app forward. Its content may become visible. Switch back with Alt+Tab.\n{e.Id} · Expires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}", e.Digest);
         if (c.Before == "internal")
         {
             string effect = c.Kind == "Memory" ? "Adds a fact to local memory. Remove it in Memory." :
                 "Starts a timer on the desktop. Cancel future runs in Scheduled.";
-            return new(e.Id, c.Name, $"Proposed by your dot · {e.Id}\n{effect}\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest);
+            return new(e.Id, c.Name, $"Proposed by your dot · {e.Id}\n{effect}\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{Describe(c.Content)}", e.Digest);
         }
         var action = add ? "Create" : "Archive";
         var detail = add ? "Creates a new local file. Other local apps may read it. Reverse with /undo " + e.Id + "." :
@@ -101,6 +125,12 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         var c = Change.Parse(e);
         if (req.Op != "approve" || c.Digest(e.Id, e.Due) != req.Digest || e.Due <= Now || !allowed())
             return "Approval unavailable.";
+        if (c.Kind is "Research" or "Discord")
+        {
+            if (c.Kind == "Discord" && Discord.Preview(root, c.Content) != c) { db.Move(e, "Invalidated"); return "Discord connection changed."; }
+            db.Move(e, "Approved");
+            return c.Kind + " approved.";
+        }
         if (c.Kind == "Focus")
         {
             db.Move(e, "Executing");
@@ -112,7 +142,7 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         }
         if (c.Before == "internal" && c.Kind is "Memory" or "Schedule")
         {
-            if (!Regex.IsMatch(c.Content, @"^/(remember|every|in) ")) return "Invalid command.";
+            if (!Regex.IsMatch(c.Content, @"^/(remember|every|in|watch) ")) return "Invalid command.";
             string result = "";
             db.Atomic(() =>
             {

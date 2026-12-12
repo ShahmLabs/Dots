@@ -9,4 +9,6 @@ local.properties
 *.db*
 *.pfx
 *.jks
+*.key
 settings.json
+/Data/

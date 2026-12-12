@@ -10,7 +10,7 @@ sealed class Agent : IDisposable
     readonly object sync = new();
     Context context;
     string gate = "", active = "", code = "", lastApp = "";
-    long expires, nextHealth, nextSample, nextClean;
+    long expires, nextHealth, nextSample, nextClean, nextReview;
     CancellationTokenSource? work;
     bool stopped, paused;
     string name = "Dot", instructions = "", model = "";
@@ -20,11 +20,11 @@ sealed class Agent : IDisposable
         string key = e.Id + e.Status;
         if (!timelines.TryGetValue(key, out var detail)) timelines[key] = detail = db.Timeline(e.Id);
         if (timelines.Count > 256) timelines.Clear();
-        var item = e.Display();
+        var item = e.Display() with { Body = Broker.Describe(e.Body) };
         if (e.Digest.Length == 64 && e.Body.StartsWith("["))
         {
             var change = Change.Parse(e);
-            item = item with { Body = $"{change.Kind} · {change.Name}\n{change.Content}" };
+            item = item with { Body = $"{change.Kind} · {change.Name}\n{Broker.Describe(change.Content)}" };
         }
         return item with { Detail = detail };
     }
@@ -46,7 +46,8 @@ sealed class Agent : IDisposable
         {
             try { broker.Verify(e); } catch { db.Move(e, "Failed · inspect target"); }
         }
-        foreach (var e in db.Rows("status='Investigating'")) db.Move(e, "Paused");
+        foreach (var e in db.Rows("status in ('Investigating','Approved')")) db.Move(e, e.Digest.Length == 64 ? "Interrupted" : "Paused");
+        nextReview = (db.Find("review")?.Created ?? Now - 540) + 600;
         Refresh();
     }
     string Refresh()
@@ -87,7 +88,7 @@ sealed class Agent : IDisposable
                 if (!stopped) db.Add("setting", "Stopped", "", id: "stop");
                 stopped = true;
                 work?.Cancel();
-                foreach (var e in db.Rows("kind in ('task','approval','schedule') and status in ('Queued','Paused','Investigating','Pending','Recurring')")) db.Move(e, "Cancelled");
+                foreach (var e in db.Rows("kind in ('task','approval','schedule') and status in ('Queued','Paused','Investigating','Pending','Recurring','Suspended','Approved')")) db.Move(e, "Cancelled");
                 code = "";
                 Refresh();
             }
@@ -137,8 +138,12 @@ sealed class Agent : IDisposable
                     db.Backup(file);
                     notice = "Saved " + file;
                 }
-                else if (q.Op is "approve" or "deny") notice = broker.Decide(q);
-                else if (q.Op == "cancel" && db.Find(q.Id) is { Kind: "task" or "schedule", Status: "Paused" or "Queued" or "Investigating" or "Recurring" } job)
+                else if (q.Op is "approve" or "deny")
+                {
+                    notice = broker.Decide(q);
+                    if (notice is "Change verified." or "Scheduled." or "Remembered." or "Denied. No action taken.") db.Add("chat", name, notice);
+                }
+                else if (q.Op is "toggle" or "cancel" && db.Find(q.Id) is { Kind: "task" or "schedule", Status: "Paused" or "Queued" or "Investigating" or "Recurring" or "Suspended" } job && (q.Op == "cancel" || job.Kind == "schedule"))
                 {
                     if (job.Id == active) work?.Cancel();
                     if (job.Kind == "schedule")
@@ -147,7 +152,13 @@ sealed class Agent : IDisposable
                             if (linked.Id == active) work?.Cancel();
                             db.Move(linked, "Cancelled");
                         }
-                    db.Move(job, "Cancelled");
+                    if (q.Op == "cancel") db.Move(job, "Cancelled");
+                    else if (job.Status == "Suspended")
+                    {
+                        db.Move(job, "Recurring", kind: "schedule");
+                        db.Run("update entries set due=$p1 where id=$p0", job.Id, Now + 60 * int.Parse(job.Digest));
+                    }
+                    else db.Move(job, "Suspended", kind: "schedule");
                 }
                 else if (q.Op is "forget" or "edit" && db.Find(q.Id) is { Kind: "memory" } m)
                 {
@@ -161,8 +172,8 @@ sealed class Agent : IDisposable
                 db.Rows("kind='approval' order by rowid").Select(broker.Preview).ToArray(), db.Recent("memory", 100),
                 local ? db.Recent("device") : [], notice, secret, context.Quiet || gate != "", name, instructions, model,
                 db.Rows("kind='schedule' or (status='Queued' and due>$p0) order by due", Now)
-                    .Select(e => new Item(e.Id, (e.Status == "Recurring" ? $"Every {e.Digest} min" : "Once") + " · " +
-                        DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime.ToString("g"), e.Body)).ToArray());
+                    .Select(e => new Item(e.Id, (e.Status == "Suspended" ? "Paused" : e.Status == "Recurring" ? $"Every {e.Digest} min" : "Once") + " · " +
+                        DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime.ToString("g"), Broker.Describe(e.Body))).ToArray());
         }
     }
 
@@ -193,6 +204,7 @@ sealed class Agent : IDisposable
                 text = broker.Skill(arg) ?? "";
                 if (text == "") return "No approved skill with that name.";
                 break;
+            case "/watch":
             case "/every":
             case "/in":
                 var parts = arg.Split(' ', 2);
@@ -200,12 +212,14 @@ sealed class Agent : IDisposable
                     return "Use /in 15 /health, /processes or /services.";
                 if (parts[1].StartsWith("reminder ", StringComparison.OrdinalIgnoreCase)) parts[1] = parts[1][9..];
                 if (string.IsNullOrWhiteSpace(parts[1])) return "Include the reminder text.";
-                var action = Broker.ValidSkill(parts[1]) ? parts[1] : "Reminder · " + parts[1];
+                var action = v[0] == "/watch" ? "Watch · " + parts[1] : Broker.ValidSkill(parts[1]) ? parts[1] : "Reminder · " + parts[1];
                 if (v[0] == "/in") return Queue(action, Now + minutes * 60);
                 var schedules = db.Rows("kind='schedule'");
                 if (schedules.Length >= 12 || schedules.Any(x => x.Body == action && x.Digest == minutes.ToString())) return "Duplicate or full schedule.";
-                db.Add("schedule", "Recurring", action, Now + minutes * 60, minutes.ToString());
+                db.Add("schedule", "Recurring", action, v[0] == "/watch" ? Now : Now + minutes * 60, minutes.ToString());
                 return "Scheduled.";
+            case "/discord":
+            case "/research": return broker.Suggest(text);
             case "/focus": return broker.Focus(arg);
             case "/inspect":
                 if (!int.TryParse(arg, out int pid) || pid <= 0) return "Use /inspect PID.";
@@ -261,7 +275,12 @@ sealed class Agent : IDisposable
             broker.Expire();
             if (Refresh() != "") return;
             Observe();
-            foreach (var schedule in db.Rows("kind='schedule' and due<=$p0", Now))
+            if (cfg.Proactive && Now >= nextReview && active == "" && db.Scalar("select id from entries where status in ('Queued','Paused') and kind='task' and due<=$p0", Now) == "")
+            {
+                nextReview = Now + 600;
+                db.Add("task", "Queued", "Review desktop and homelab health", Now, "review");
+            }
+            foreach (var schedule in db.Rows("kind='schedule' and status='Recurring' and due<=$p0", Now))
             {
                 db.Atomic(() =>
                 {
@@ -271,9 +290,9 @@ sealed class Agent : IDisposable
                 });
             }
             if (active != "") return;
-            var job = db.Rows("kind='task' and status in ('Queued','Paused') and due<=$p0 order by due limit 1", Now).FirstOrDefault();
+            var job = db.Rows("kind='task' and (status='Approved' or (status in ('Queued','Paused') and due<=$p0)) order by status='Approved' desc,due limit 1", Now).FirstOrDefault();
             if (job == null) return;
-            if (Now - job.Due > 86400) { db.Move(job, "Expired"); return; }
+            if (job.Status == "Approved" ? Now >= job.Due : Now - job.Due > 86400) { db.Move(job, "Expired"); return; }
             active = job.Id;
             work = new(TimeSpan.FromSeconds(70));
             db.Move(job, "Investigating");
@@ -286,11 +305,22 @@ sealed class Agent : IDisposable
     async Task Execute(Entry job, string memory, Item[] history, Context snapshot, CancellationToken ct)
     {
         string answer, status = "Completed", suggestion = "";
+        bool review = job.Digest == "review";
+        bool watch = job.Body.StartsWith("Watch · ") && job.Digest.Length == 16;
+        void Selected(string selected) { lock (sync) model = selected; }
         try
         {
             ct.ThrowIfCancellationRequested();
             answer = job.Body switch
             {
+                _ when job.Status == "Approved" => Change.Parse(job) switch
+                {
+                    { Kind: "Research" } query => await Research.Search(query.Content, ct),
+                    { Kind: "Discord" } action => await Discord.Run(root, action, job.Id, ct),
+                    _ => throw new InvalidDataException()
+                },
+                _ when review => Tools.Findings(await Tools.Services(cfg, ct)),
+                _ when watch => await Tools.Ask(cfg, job.Body[8..], memory, [], name, instructions, snapshot, Selected, _ => { }, ct, true),
                 "/health" => Tools.Health(snapshot),
                 "/processes" => Tools.Processes(),
                 "/windows" => Tools.Windows(),
@@ -298,21 +328,31 @@ sealed class Agent : IDisposable
                 _ when job.Body.StartsWith("/inspect ") => await Tools.Inspect(int.Parse(job.Body[9..]), ct),
                 _ when job.Body.StartsWith("Reminder · ") => job.Body,
                 _ => await Tools.Ask(cfg, job.Body, memory, history, name, instructions, snapshot,
-                    selected => { lock (sync) model = selected; }, command => suggestion = command, ct)
+                    Selected, command => suggestion = command, ct)
             };
             if (answer.StartsWith("AWAC unavailable") || answer.StartsWith("Inference is off")) status = "Unavailable";
         }
-        catch (Exception) { answer = "Request failed or timed out. No fallback used."; status = "Failed"; }
+        catch (Exception) { answer = job.Status == "Approved" ? "I couldn't confirm the external request. Check its destination before retrying." : "I couldn't complete the check. Please try again."; status = "Failed"; }
         lock (sync)
         {
             if (db.Find(job.Id)?.Status == "Investigating")
             {
-                if (Refresh() != "") db.Move(job, "Paused");
+                if (Refresh() != "" && job.Status != "Approved") db.Move(job, "Paused");
                 else db.Atomic(() =>
                 {
                     if (suggestion != "" && !ct.IsCancellationRequested && status == "Completed") answer = broker.Suggest(suggestion);
+                    if (review || watch)
+                    {
+                        string key = review ? "review" : "watch-" + job.Digest;
+                        var previous = db.Find(key);
+                        if (previous != null) db.Remove(previous);
+                        db.Add("observation", "Observed", answer, id: key);
+                        if (answer == previous?.Body || (watch && answer == "QUIET")) answer = "";
+                        else if (review && answer == "" && previous != null && previous.Body != "") answer = "The local services that needed attention are responding normally again.";
+                        else if (review && answer != "") answer = "I found a change in your homelab.\n" + answer;
+                    }
                     db.Move(job, status);
-                    db.Add("chat", name, answer);
+                    if (answer != "") db.Add("chat", name, answer);
                 });
             }
             active = "";

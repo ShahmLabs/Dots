@@ -4,6 +4,7 @@
   "Games": [],
   "IgnoreFullscreen": [],
   "CooldownSeconds": 30,
+  "Proactive": true,
   "ObserveApps": false,
   "MinFreeMB": 1024,
   "QuietFrom": 22,

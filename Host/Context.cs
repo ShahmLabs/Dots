@@ -8,6 +8,7 @@ record Settings
     public string Listen { get; init; } = "";
     public string[] Games { get; init; } = [];
     public string[] IgnoreFullscreen { get; init; } = [];
+    public bool Proactive { get; init; } = true;
     public bool ObserveApps { get; init; }
     public int CooldownSeconds { get; init; } = 30;
     public int MinFreeMB { get; init; } = 1024;

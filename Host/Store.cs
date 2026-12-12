@@ -125,7 +125,7 @@ sealed class Store : IDisposable
             begin;
             delete from entries where kind='device';
             update entries set kind='task',status='Cancelled on restore'
-                where kind in ('approval','schedule') or (kind='task' and status in ('Queued','Paused','Investigating','Executing','Verifying'));
+                where kind in ('approval','schedule') or (kind='task' and status in ('Queued','Paused','Investigating','Executing','Verifying','Approved'));
             commit;
             """;
         sanitize.ExecuteNonQuery();

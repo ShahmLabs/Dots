@@ -92,6 +92,17 @@ using (var a = Start())
         broker.Suggest("/remember hello");
         Check(Decide(Call().Approvals.Single(), "deny").Memory.Length == 1, "denied model memory");
     }
+    var timer = Call().Scheduled!.Single(t => t.Title.StartsWith("Every"));
+    Check(Call("toggle", id: timer.Id).Scheduled!.Any(t => t.Title.StartsWith("Paused")), "pause an individual recurring check");
+    Check(Tools.Findings("WUD:4302 · HTTP 200\napp - Up 4 days (healthy)") == "", "healthy checks remain silent");
+    Check(Tools.Findings("app - Up 2 hours (unhealthy)") == Tools.Findings("app - Up 3 hours (unhealthy)") && Tools.Findings("app - Up 3 hours (unhealthy)") != "", "ignore uptime changes in alerts");
+    var research = Send("/research Saturn").Approvals.Single();
+    Check(Decide(research, "deny").Approvals.Length == 0, "public queries require approval");
+    File.WriteAllLines(Path.Combine(root, "discord.key"), ["123456789012345678", "fixture"]);
+    var post = Send("/discord send Hello").Approvals.Single();
+    File.WriteAllLines(Path.Combine(root, "discord.key"), ["123456789012345678", "fixture"]);
+    Check(Decide(post).Notice == "Discord connection changed.", "changed Discord destination invalidates approval");
+    Check(Send("/discord poll Incomplete|One").Approvals.Length == 0, "reject incomplete Discord polls");
     var newCode = Call("code").Secret.Split(' ').Last();
     a.Handle(new("pair", newCode, "test"), false);
     Send("/note pending approval");
@@ -103,6 +114,8 @@ using (var a = Start())
 using (var a = Start())
 {
     var state = a.Handle(new("state"), true);
+    var paused = state.Scheduled!.Single(t => t.Title.StartsWith("Paused"));
+    Check(a.Handle(new("toggle", Id: paused.Id), true).Scheduled!.Any(t => t.Title.StartsWith("Every")), "schedule pause survives restart and resumes");
     Check(!File.Exists(path) && state.Tasks.Single(t => t.Id == created).Title.StartsWith("Failed"), "restart reconciles missing target without replay");
     Check(a.Handle(new("forget", Id: state.Memory.Single().Id), true).Memory.Length == 0, "memory deletion");
 }
