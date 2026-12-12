@@ -300,7 +300,7 @@ sealed class Agent : IDisposable
                 string id = "disk-" + d.Name + DateTime.Today.ToString("yyyyMMdd");
                 if (db.Find(id) != null) continue;
                 db.Add("task", "Finding", $"{d.Name} below 5% free", id: id);
-                db.Add("chat", "Alert", $"{d.Name} has {d.AvailableFreeSpace >> 20} MiB free. Review disk usage?");
+                db.Add("chat", "Alert", $"{d.Name} has {d.AvailableFreeSpace >> 20} MiB free. Review disk usage?", digest: "alert");
             }
             nextHealth = Now + 300;
         }
@@ -313,7 +313,7 @@ sealed class Agent : IDisposable
         if (db.Find(key) != null) return;
         db.Add("sample", "Observed", context.App, digest: slot, id: key);
         if (db.Scalar("select count(*) from entries where kind='sample' and digest=$p0", slot) == "3" &&
-            !Tools.Sensitive(context.App)) db.Add("chat", "Suggestion", $"You used {context.App} around {DateTime.Now.Hour}:00 on three days. Save this routine?");
+            !Tools.Sensitive(context.App)) db.Add("chat", "Suggestion", $"You used {context.App} around {DateTime.Now.Hour}:00 on three days. Save this routine?", digest: "alert");
     }
     public void Tick()
     {
@@ -420,7 +420,9 @@ sealed class Agent : IDisposable
                         else if (review && answer != "") answer = "I found a change in your homelab.\n" + answer;
                     }
                     db.Move(job, status);
-                    if (answer != "") db.Add("chat", name, answer);
+                    if (answer != "") db.Add("chat", name, answer, digest:
+                        suggestion != "" && answer.StartsWith("Review") ? "review" : review || watch ? "alert" :
+                        job.Body.StartsWith("Reminder · ") ? "reminder" : "");
                 });
             }
             draft = "";

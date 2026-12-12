@@ -33,14 +33,29 @@ public partial class MainWindow : Window
     string replying = "", motion = "";
     bool exiting, sending;
     State? last;
-    DateTime lastAlert;
+    int alertPage;
+    DateTime lastFinding;
     readonly string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Dots");
     public MainWindow()
     {
         InitializeComponent();
+        bool startHidden = Environment.GetCommandLineArgs().Contains("--tray");
+        if (startHidden) { ShowActivated = false; ShowInTaskbar = false; WindowState = WindowState.Minimized; }
         Chat.ItemsSource = messages;
         IsVisibleChanged += (_, _) => { Animate(IsVisible ? Status.Text : "Hidden"); timer.Interval = TimeSpan.FromMilliseconds(IsVisible ? 350 : 6000); };
         Directory.CreateDirectory(data);
+        var settings = Path.Combine(data, "notifications.txt");
+        CheckBox[] choices = [Replies, Reminders, Requests, Findings, Mute];
+        if (File.Exists(settings))
+        {
+            var enabled = File.ReadAllLines(settings);
+            foreach (var option in choices) option.IsChecked = enabled.Contains(option.Name);
+        }
+        foreach (var option in choices) option.Click += (_, _) =>
+        {
+            try { File.WriteAllLines(settings, choices.Where(c => c.IsChecked == true).Select(c => c.Name)); }
+            catch (Exception) { Notice.Text = "Could not save notification preferences."; }
+        };
         SourceInitialized += (_, _) =>
         {
             int dark = 1;
@@ -61,17 +76,22 @@ public partial class MainWindow : Window
         menu.Items.Add("Exit client", null, (_, _) => { exiting = true; Close(); });
         tray.ContextMenuStrip = menu;
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Open(); };
-        tray.BalloonTipClicked += (_, _) => Open();
+        tray.BalloonTipClicked += (_, _) => { Open(); NavigateTo(alertPage); };
         Closing += (_, e) => { if (!exiting) { e.Cancel = true; Hide(); } else tray.Dispose(); };
         timer.Tick += async (_, _) => { if (serial.CurrentCount > 0) await Call(new("state")); };
-        Loaded += async (_, _) => { Input.Focus(); await Call(new("state")); timer.Start(); };
+        Loaded += async (_, _) =>
+        {
+            if (startHidden) { startHidden = false; Hide(); } else Input.Focus();
+            await Call(new("state"));
+            timer.Start();
+        };
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) Hide();
             if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.Control) { NavigateTo(0); Input.Focus(); }
         };
     }
-    internal void Open() { Show(); WindowState = WindowState.Normal; Activate(); }
+    internal void Open() { ShowInTaskbar = true; ShowActivated = true; Show(); WindowState = WindowState.Normal; Activate(); }
     static void Bind(ListBox list, Item[] items)
     {
         if (list.ItemsSource is Item[] old && old.SequenceEqual(items)) return;
@@ -185,11 +205,27 @@ public partial class MainWindow : Window
             Empty.Visibility = s.Chat.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             Display(s.Chat, s.Draft); Bind(Tasks, s.Tasks); Bind(Approvals, s.Approvals); Bind(Memory, s.Memory); Bind(Devices, s.Devices);
             var newest = s.Chat.LastOrDefault();
-            if (!s.Quiet && !IsActive && Mute.IsChecked != true && last != null && DateTime.Now > lastAlert.AddMinutes(2)
-                && (s.Approvals.Length > last.Approvals.Length || newest?.Id != last.Chat.LastOrDefault()?.Id && newest?.Title.StartsWith("You") == false))
+            NotificationState.Text = s.Quiet ? "Desktop quiet mode is active." : "Previews are hidden. Desktop quiet hours apply.";
+            if (!s.Quiet && !IsActive && Mute.IsChecked != true && last != null)
             {
-                tray.ShowBalloonTip(5000, "Dots", s.Approvals.Length > 0 ? "Review pending changes" : "New message", Forms.ToolTipIcon.Info);
-                lastAlert = DateTime.Now;
+                bool review = Requests.IsChecked == true && s.Approvals.Any(a => !last.Approvals.Any(old => old.Id == a.Id));
+                string? title = review ? "Review pending changes" : null;
+                if (!review && newest is { Mine: false } && newest.Id != last.Chat.LastOrDefault()?.Id)
+                {
+                    title = newest.Digest switch
+                    {
+                        "ack" or "review" => null,
+                        "reminder" => Reminders.IsChecked == true ? "Reminder" : null,
+                        "alert" => Findings.IsChecked == true && DateTime.Now > lastFinding.AddMinutes(2) ? "New finding" : null,
+                        _ => Replies.IsChecked == true ? "New message" : null
+                    };
+                    if (title != null && newest.Digest == "alert") lastFinding = DateTime.Now;
+                }
+                if (title != null)
+                {
+                    alertPage = review ? 2 : 0;
+                    tray.ShowBalloonTip(5000, "Dots", title, Forms.ToolTipIcon.Info);
+                }
             }
             if (s.Quiet) reader?.SpeakAsyncCancelAll();
             else if (Speak.IsChecked == true && last != null && newest is { Mine: false } && newest.Id != last.Chat.LastOrDefault()?.Id && IsActive)
@@ -236,6 +272,7 @@ public partial class MainWindow : Window
     void NavigateTo(int i)
     {
         Tabs.SelectedIndex = i;
+        Identity.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed;
         Heading.Text = ((TabItem)Tabs.Items[i]).Header.ToString();
         Notice.Text = "";
         if (i == 0) Input.Focus();

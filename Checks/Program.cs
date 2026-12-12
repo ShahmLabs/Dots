@@ -101,6 +101,11 @@ using (var a = Start())
         broker.Suggest("/remember hello");
         Check(Decide(Call().Approvals.Single(), "deny").Memory.Length == 1, "denied model memory");
     }
+    var reminder = Call().Scheduled!.Single(t => t.Body.Contains("coffee"));
+    using (var db = new Store(dbFile)) db.Run("update entries set due=$p1 where id=$p0", reminder.Id, Store.Now);
+    a.Tick();
+    for (int i = 0; i < 100 && Call().Status == "Investigating"; i++) await Task.Delay(25);
+    Check(Call().Chat.Last() is { Digest: "reminder", Body: "Reminder · coffee" }, "due reminder uses its own notification channel");
     var timer = Call().Scheduled!.Single(t => t.Title.StartsWith("Every"));
     Check(Call("toggle", id: timer.Id).Scheduled!.Any(t => t.Title.StartsWith("Paused")), "pause an individual recurring check");
     Check(Tools.Findings("WUD:4302 · HTTP 200\napp - Up 4 days (healthy)") == "", "healthy checks remain silent");

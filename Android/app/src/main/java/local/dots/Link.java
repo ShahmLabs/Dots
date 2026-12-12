@@ -76,7 +76,7 @@ final class Link {
             JSONObject q=new JSONObject().put("Op",op).put("Id",pair?"Android":id)
                 .put("Text",pair?v[2]:text).put("Token",pair?"":v[2]).put("Digest",digest);
             s.getOutputStream().write((q+"\n").getBytes(StandardCharsets.UTF_8));
-            written.run();
+            if(written!=null)written.run();
             BufferedInputStream in=new BufferedInputStream(s.getInputStream());
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();
             for(int b;(b=in.read())!='\n';){
@@ -86,7 +86,7 @@ final class Link {
             JSONObject state=new JSONObject(bytes.toString("UTF-8"));
             if(pair) save("pair",v[0]+" "+v[1]+" "+state.getString("Secret"));
             state.remove("Secret");
-            if(!state.optBoolean("Unchanged") && state.optString("Draft").isEmpty() && !state.toString().equals(read("cache"))) save("cache",state.toString());
+            if(written!=null && !state.optBoolean("Unchanged") && state.optString("Draft").isEmpty() && !state.toString().equals(read("cache"))) save("cache",state.toString());
             return state;
         }
     }

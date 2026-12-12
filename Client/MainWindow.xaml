@@ -71,10 +71,10 @@
    </DockPanel>
   </Border>
   <DockPanel Margin="18,8,18,16" MaxWidth="820">
-   <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
-    <Button HorizontalAlignment="Center" Background="Transparent" Padding="5,0" ToolTip="Open activity" Tag="1" Click="Navigate">
-     <StackPanel>
-      <Viewbox Name="Face" Width="50" Height="50" RenderTransformOrigin=".5,.5">
+   <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
+    <Button Name="Identity" HorizontalAlignment="Left" Background="Transparent" Padding="0,4" ToolTip="Open activity" Tag="1" Click="Navigate">
+     <StackPanel Orientation="Horizontal">
+      <Viewbox Name="Face" Width="40" Height="40" RenderTransformOrigin=".5,.5">
        <Viewbox.RenderTransform><TranslateTransform/></Viewbox.RenderTransform>
        <Canvas Width="100" Height="100">
 <Path Fill="#09B5F9" Data="M 49,4 C 78,4 98,22 98,47 C 98,73 78,90 49,90 Q 41,90 34,88 L 15,97 Q 9,99 11,93 L 15,78 C 7,70 2,60 2,47 C 2,21 22,4 49,4 Z"/>
@@ -86,15 +86,17 @@
 <Path Stroke="#082134" StrokeThickness="5.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 38,60 Q 50,71 62,60"/>
 </Canvas>
       </Viewbox>
-      <TextBlock Name="DotName" Text="Dot" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-      <TextBlock x:Name="Status" FontSize="12" HorizontalAlignment="Center" Foreground="#ACACAC" Text="Connecting…"/>
+      <StackPanel Margin="10,0,0,0" VerticalAlignment="Center" MaxWidth="200">
+      <TextBlock Name="DotName" Text="Dot" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="16"/>
+      <TextBlock x:Name="Status" FontSize="12" Foreground="#ACACAC" Text="Connecting…"/>
+      </StackPanel>
      </StackPanel>
     </Button>
-    <TextBlock Name="Heading" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Top" Margin="0,12,0,0"/>
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+    <TextBlock Name="Heading" FontWeight="SemiBold" FontSize="19" VerticalAlignment="Center" IsHitTestVisible="False"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
      <Button Style="{StaticResource Icon}" Content="&#xE768;" Name="Pause" ToolTip="Pause" Click="PauseClick"/>
      <Button Style="{StaticResource Icon}" Content="&#xE71A;" Name="Stop" ToolTip="Emergency stop" Click="StopClick"/>
-     <Button Style="{StaticResource Icon}" Content="&#xE712;" ToolTip="Customize" Tag="4" Click="Navigate"/>
+     <Button Style="{StaticResource Icon}" Content="&#xEA8F;" ToolTip="Notifications" Tag="6" Click="Navigate"/>
     </StackPanel>
    </Grid>
    <TextBlock DockPanel.Dock="Bottom" Name="Notice" TextWrapping="Wrap" Foreground="#F2CE84" FontSize="13" Margin="6,6,6,0"/>
@@ -206,7 +208,7 @@
      <TextBlock Text="Custom instructions" FontWeight="SemiBold"/>
      <TextBox Name="Instructions" MaxLength="1500" MinLines="3" AcceptsReturn="True" TextWrapping="Wrap" Margin="0,6,0,8"/>
      <Button Content="Save profile" Tag="profile" Click="ActionClick" HorizontalAlignment="Left"/>
-     <CheckBox Name="Mute" Margin="0,14,0,0" Content="Mute alerts on this device"/>
+     <Button Content="Notifications  ›" Tag="6" Click="Navigate" Margin="0,16,0,0" HorizontalAlignment="Left"/>
      <CheckBox Name="Speak" Margin="0,12" Content="Read new replies aloud on this device"/>
      <TextBlock Name="Model" TextWrapping="Wrap" FontSize="13" Foreground="#ACACAC"/>
      <TextBlock Name="Mode" FontWeight="SemiBold" Margin="0,16,0,0"/>
@@ -227,6 +229,16 @@
      </WrapPanel>
      <ListBox Name="Scheduled"/>
     </DockPanel></TabItem>
+    <TabItem Header="Notifications"><StackPanel Margin="4,8">
+     <TextBlock Text="Notify me about" Foreground="#8AD9FF" FontWeight="SemiBold" Margin="0,0,0,14"/>
+     <CheckBox Name="Replies" Content="Replies" IsChecked="True" Margin="0,0,0,18"/>
+     <CheckBox Name="Reminders" Content="Reminders" IsChecked="True" Margin="0,0,0,18"/>
+     <CheckBox Name="Requests" Content="Approvals" IsChecked="True" Margin="0,0,0,18"/>
+     <CheckBox Name="Findings" Content="Monitoring alerts" IsChecked="True" Margin="0,0,0,18"/>
+     <Separator Background="#383838" Margin="0,4,0,22"/>
+     <CheckBox Name="Mute" Content="Mute all notifications on this device"/>
+     <TextBlock Name="NotificationState" Foreground="#ACACAC" FontSize="13" Margin="0,14,0,0" TextWrapping="Wrap"/>
+    </StackPanel></TabItem>
    </TabControl>
   </DockPanel>
  </DockPanel>

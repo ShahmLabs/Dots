@@ -64,7 +64,12 @@ public class Main extends Activity {
         if(!stream.getText().toString().equals(text)){stream.setText(text);scroll.post(()->scroll.scrollTo(0,list.getHeight()));}
     }
     Button menu;
-    void go(String page){resetReply();tab=page;input.setText("");scroll.scrollTo(0,0);render();}
+    String compose="";
+    void go(String page){
+        if(tab.equals("Chat"))compose=input.getText().toString();
+        resetReply();tab=page;input.setText(page.equals("Chat")?compose:"");input.setSelection(input.length());
+        scroll.scrollTo(0,0);showPage();render();
+    }
     GradientDrawable shape(int color,int radius){
         GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(dp(radius));bg.setColor(color);return bg;
     }
@@ -99,11 +104,11 @@ public class Main extends Activity {
     }
     void pages(){
         PopupMenu popup=new PopupMenu(this,menu);
-        String[] pages={"Chat","Tasks","Scheduled","Approvals","Memory","Device"};
+        String[] pages={"Chat","Tasks","Scheduled","Approvals","Memory","Notifications","Device"};
         for(int i=0;i<pages.length;i++)popup.getMenu().add(0,i,i,i==1?"Activity":pages[i]);
-        popup.getMenu().add(0,6,6,state!=null && state.optString("Status").equals("Paused")?"Resume":"Pause");
+        popup.getMenu().add(0,7,7,state!=null && state.optString("Status").equals("Paused")?"Resume":"Pause");
         popup.setOnMenuItemClickListener(v->{
-            if(v.getItemId()==6)send(v.getTitle().toString().toLowerCase(java.util.Locale.ROOT),"",null);
+            if(v.getItemId()==7)send(v.getTitle().toString().toLowerCase(java.util.Locale.ROOT),"",null);
             else go(pages[v.getItemId()]);
             return true;
         });popup.show();
@@ -132,6 +137,7 @@ public class Main extends Activity {
     void grow(LinearLayout parent,View child){parent.addView(child,new LinearLayout.LayoutParams(0,-2,1));}
     public void onCreate(Bundle saved){
         super.onCreate(saved);
+        alerts=Alerts.prefs(this);Alerts.channels(this);
         LinearLayout layout=row(1);layout.setPadding(dp(12),dp(12),dp(12),dp(12));
         layout.setBackgroundColor(0xff181818);
         layout.setOnApplyWindowInsetsListener((v,i)->{
@@ -140,13 +146,15 @@ public class Main extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(0);
         LinearLayout top=row(0);
         menu=button("☰",this::pages);menu.setContentDescription("Menu");menu.setTextSize(20);
-        top.addView(menu,dp(58),dp(44));
-        LinearLayout identity=row(1);identity.setGravity(Gravity.CENTER);
+        menu.setBackground(null);top.addView(menu,dp(54),dp(48));
+        LinearLayout identity=row(0),names=row(1);identity.setGravity(Gravity.CENTER);
         face=new ImageView(this);face.setImageResource(R.drawable.logo);
-        identity.addView(face,dp(58),dp(52));name=label("Dot",16,true);name.setPadding(0,0,0,0);
-        name.setGravity(Gravity.CENTER);identity.addView(name);status=label("Offline",12,false);status.setTextColor(0xffaaaaaa);status.setGravity(Gravity.CENTER);identity.addView(status);
+        identity.addView(face,dp(38),dp(38));name=label("Dot",17,true);name.setPadding(dp(9),0,0,0);name.setSingleLine();name.setMaxWidth(dp(140));
+        names.addView(name);status=label("Offline",12,false);status.setTextColor(0xffb2b2b2);status.setPadding(dp(9),0,0,0);names.addView(status);identity.addView(names);
         identity.setOnClickListener(v->go(tab.equals("Chat")?"Tasks":"Chat"));
-        grow(top,identity);top.addView(button("Stop",()->send("stop","",null)),dp(58),dp(44));layout.addView(top);
+        grow(top,identity);
+        Button stop=button("Stop",()->send("stop","",null));stop.setBackground(null);stop.setPadding(0,0,0,0);
+        top.addView(stop,dp(54),dp(48));top.setPadding(0,0,0,dp(8));layout.addView(top);
         scroll=new ScrollView(this);scroll.setFillViewport(true);list=row(1);scroll.addView(list);layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         replyBar=label("",14,false);replyBar.setSingleLine();replyBar.setEllipsize(android.text.TextUtils.TruncateAt.END);
         replyBar.setOnClickListener(v->resetReply());layout.addView(replyBar);resetReply();
@@ -154,9 +162,9 @@ public class Main extends Activity {
         setContentView(layout);
         try{
             link=new Link(this);
-            if(link.paired()) state=new JSONObject(link.read("cache"));
+            if(link.paired()){String cache=link.read("cache");if(!cache.isEmpty())state=new JSONObject(cache);}
             else tab="Device";
-            render();
+            render();target(getIntent());
         }catch(Exception e){status.setText("Storage unavailable");}
     }
     void render(){
@@ -164,10 +172,14 @@ public class Main extends Activity {
         name.setText(state==null?"Dot":state.optString("Name","Dot"));
         actions.setBackground(null);
         if(!tab.equals("Chat")){
-            Button back=button("‹  Chat",()->go("Chat"));
-            if(link.paired())list.addView(back);
-            list.addView(label(tab.equals("Tasks")?"Activity":tab,18,true));
+            LinearLayout title=row(0);grow(title,label(tab.equals("Tasks")?"Activity":tab,21,true));
+            if(link.paired()){
+                TextView back=label("Chat  ›",15,false);back.setTextColor(0xff72cfff);
+                back.setOnClickListener(v->go("Chat"));title.addView(back);
+            }
+            list.addView(title,-1,dp(52));
         }
+        if(tab.equals("Notifications")){notificationSettings();return;}
         if(tab.equals("Device")){
             if(link.paired()){
                 if(online){
@@ -181,9 +193,10 @@ public class Main extends Activity {
                 }
                 list.addView(button("Forget this host",()->{
                     if(waiting)return;
-                    link.clear();state=null;online=false;status.setText("Unpaired");render();
+                    Alerts.enable(this,false);alerts.edit().remove("seen").apply();getSystemService(NotificationManager.class).cancelAll();
+                    link.clear();compose="";state=null;online=false;status.setText("Unpaired");render();
                 }));
-                if(Build.VERSION.SDK_INT>=33) list.addView(button("Allow alerts",()->requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},1)));
+                action("Notifications","Settings  ›",()->go("Notifications"));
             }else{
                 list.addView(label("On the desktop, open Customize and choose Get code. Paste the full line below.",15,false));
                 input.setHint("Address, fingerprint and code");grow(actions,input);
@@ -232,7 +245,7 @@ public class Main extends Activity {
             GradientDrawable frame=shape(0xff242424,26);frame.setStroke(dp(1),0xff464646);
             actions.setBackground(frame);actions.setPadding(dp(6),dp(6),dp(6),dp(6));
             Button plus=button("+",()->{});plus.setTextSize(21);plus.setOnClickListener(this::tools);
-            plus.setContentDescription("Suggestions");actions.addView(plus,dp(40),dp(40));
+            plus.setBackground(null);plus.setContentDescription("Suggestions");actions.addView(plus,dp(40),dp(40));
             input.setHint("Send a message");grow(actions,input);input.setEnabled(online);
             Button submit=button("↑",()->send("send",input.getText().toString(),replying));submit.setEnabled(online);
             submit.setTextColor(0xffffffff);submit.setContentDescription("Send");submit.setTextSize(20);submit.setBackground(shape(0xff0cb2f6,22));
@@ -262,35 +275,127 @@ public class Main extends Activity {
                     if(isDestroyed())return;
                     if(next.optBoolean("Unchanged")){draft(next.optString("Draft"));return;}
                     boolean refresh=!online || !next.toString().equals(previous) || op.equals("send");
-                    if(online && !next.optBoolean("Quiet") && state!=null &&
-                        next.optJSONArray("Approvals").length()>state.optJSONArray("Approvals").length()) notifyUser();
+                    if(op.equals("pair"))alerts.edit().remove("seen").apply();
+                    Alerts.update(this,next);
                     state=next;previous=next.toString();online=true;
                     status.setText(state.optString("Status"));animateFace(status.getText().toString());
-                    if(op.equals("pair"))tab="Chat";
-                    if(op.equals("pair"))input.setText("");
+                    if(op.equals("pair")){tab="Chat";showPage();input.setText("");}
                     if(chat && next.optBoolean("Accepted",next.optString("Notice").isEmpty())){
                         if(tab.equals("Chat") && text.contentEquals(input.getText()))input.setText("");
                         if(replying==item)resetReply();
                     }
                     String notice=state.optString("Notice");
                     if(!notice.isEmpty())Toast.makeText(this,notice,Toast.LENGTH_LONG).show();
-                    if(refresh)render();
+                    if(refresh && !tab.equals("Notifications"))render();
                     draft(next.optString("Draft"));
                     if(op.equals("send")){handler.removeCallbacks(poll);if(resumed)handler.postDelayed(poll,160);}
                 });
-            }catch(Exception e){runOnUiThread(()->{waiting=false;if(chat)sending=false;online=false;status.setText("Offline · read only");animateFace("Offline");render();});}
+            }catch(Exception e){runOnUiThread(()->{waiting=false;if(chat)sending=false;online=false;status.setText("Offline · read only");animateFace("Offline");if(!tab.equals("Notifications"))render();});}
         });
     }
-    void notifyUser(){
+    android.content.SharedPreferences alerts;
+    Switch toggle(String title,String key,boolean initial){
+        Switch control=new Switch(this);
+        control.setText(title);control.setTextSize(16);control.setTextColor(0xffeeeeee);
+        int[][] states={{android.R.attr.state_checked},{}};
+        control.setThumbTintList(new android.content.res.ColorStateList(states,new int[]{0xff2bbaff,0xff949494}));
+        control.setTrackTintList(new android.content.res.ColorStateList(states,new int[]{0xff205775,0xff393939}));
+        control.setChecked(alerts.getBoolean(key,initial));
+        control.setMinHeight(dp(48));control.setPadding(dp(5),0,dp(5),0);
+        control.setOnCheckedChangeListener((v,on)->alerts.edit().putBoolean(key,on).apply());
+        list.addView(control,-1,-2);
+        return control;
+    }
+    void section(String title){
+        TextView t=label(title,13,true);t.setTextColor(0xff88d6ff);t.setPadding(dp(5),dp(19),0,dp(4));list.addView(t);
+    }
+    void action(String title,String detail,Runnable run){
+        LinearLayout r=row(0);r.setMinimumHeight(dp(46));
+        grow(r,label(title,16,false));
+        TextView d=label(detail,14,false);d.setTextColor(0xffa9a9a9);r.addView(d);
+        r.setOnClickListener(v->run.run());list.addView(r,-1,-2);
+    }
+    void time(String title,String key,int fallback){
+        int m=alerts.getInt(key,fallback);
+        action(title,String.format(java.util.Locale.getDefault(),"%02d:%02d",m/60,m%60),()->
+            new TimePickerDialog(this,(v,hour,minute)->{
+                alerts.edit().putInt(key,hour*60+minute).apply();render();
+            },m/60,m%60,true).show());
+    }
+    void notificationSettings(){
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        boolean allowed=manager.areNotificationsEnabled();
+        if(!link.paired()){list.addView(label("Pair a desktop first.",15,false));return;}
+        if(!allowed)action("Allow notifications","Enable",()->{
+            if(Build.VERSION.SDK_INT>=33 && (!alerts.getBoolean("asked",false) || shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS))){
+                alerts.edit().putBoolean("asked",true).apply();
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},1);
+            }else systemAlerts();
+        });
+        Switch bg=toggle("Background messages","background",false);
+        bg.setEnabled(allowed);
+        bg.setOnCheckedChangeListener((v,on)->Alerts.enable(this,on));
+        TextView hint=label("Android shows a connection notification while this is on.",13,false);
+        hint.setTextColor(0xffaaaaaa);list.addView(hint);
+        toggle("Show message previews","preview",false);
+        section("Notify me about");
+        for(int i=0;i<Alerts.keys.length;i++){
+            int id=i+1;
+            String key=Alerts.keys[i];
+            toggle(Alerts.labels[i],key,true).setOnCheckedChangeListener((v,on)->{
+                alerts.edit().putBoolean(key,on).apply();if(!on)manager.cancel(id);
+            });
+        }
+        action("Sound and vibration","By category  ›",()->{
+            new AlertDialog.Builder(this).setTitle("Sound and vibration").setItems(Alerts.labels,(dialog,i)->
+                startActivity(new android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName())
+                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,Alerts.keys[i]))).show();
+        });
+        section("Quiet time");
+        toggle("Quiet hours","quiet",false).setOnCheckedChangeListener((v,on)->{
+            alerts.edit().putBoolean("quiet",on).apply();render();
+        });
+        if(alerts.getBoolean("quiet",false)){time("From","start",1320);time("Until","end",480);}
+        long until=alerts.getLong("snooze",0);
+        boolean snoozed=until>System.currentTimeMillis();
+        action(snoozed?"Resume notifications":"Snooze",snoozed?"Until "+android.text.format.DateFormat.format("HH:mm",until):"Choose duration  ›",()->{
+            if(snoozed){alerts.edit().remove("snooze").apply();render();return;}
+            new AlertDialog.Builder(this).setTitle("Snooze notifications").setItems(new String[]{"15 minutes","1 hour","8 hours"},(dialog,i)->{
+                alerts.edit().putLong("snooze",System.currentTimeMillis()+new int[]{15,60,480}[i]*60000L).apply();render();
+            }).show();
+        });
+        if(allowed)action("Test notification","Send  ›",()->{
+            if(manager.getNotificationChannel("messages").getImportance()==NotificationManager.IMPORTANCE_NONE)
+                Toast.makeText(this,"Enable Replies in Android settings first.",Toast.LENGTH_LONG).show();
+            else Alerts.post(this,0,"Notifications are working.");
+        });
+    }
+    void systemAlerts(){
+        startActivity(new android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));
+    }
+    void showPage(){
+        if(resumed)Alerts.visible=tab;
         NotificationManager n=getSystemService(NotificationManager.class);
-        if(!n.areNotificationsEnabled())return;
-        n.createNotificationChannel(new NotificationChannel("review","Approvals",NotificationManager.IMPORTANCE_DEFAULT));
-        n.notify(1,new Notification.Builder(this,"review").setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("Dots").setContentText("Review pending changes").setAutoCancel(true).build());
+        if(tab.equals("Approvals"))n.cancel(3);
+        if(tab.equals("Chat")){n.cancel(1);n.cancel(2);n.cancel(4);}
+    }
+    void target(android.content.Intent i){
+        String page=i.getAction();
+        if("Chat".equals(page)||"Approvals".equals(page)||"Notifications".equals(page))go(page);
+    }
+    protected void onNewIntent(android.content.Intent i){super.onNewIntent(i);target(i);}
+    public void onRequestPermissionsResult(int code,String[] permissions,int[] result){
+        super.onRequestPermissionsResult(code,permissions,result);
+        if(tab.equals("Notifications"))render();
     }
     boolean resumed;
     final Runnable poll=new Runnable(){public void run(){send("state","",null);handler.postDelayed(this,state!=null && state.optString("Status").matches("Queued|Investigating|Responding")?220:2800);}};
-    protected void onResume(){super.onResume();resumed=true;lastMotion="";animateFace(status.getText().toString());handler.post(poll);}
-    protected void onPause(){resumed=false;if(motion!=null)motion.cancel();handler.removeCallbacks(poll);super.onPause();}
+    protected void onResume(){super.onResume();resumed=true;showPage();
+        if(tab.equals("Notifications"))render();
+        if(alerts.getBoolean("background",false) && link!=null && link.paired() && getSystemService(NotificationManager.class).areNotificationsEnabled())Alerts.enable(this,true);
+        lastMotion="";animateFace(status.getText().toString());handler.post(poll);}
+    protected void onPause(){Alerts.visible="";resumed=false;if(motion!=null)motion.cancel();handler.removeCallbacks(poll);super.onPause();}
     protected void onDestroy(){io.shutdown();super.onDestroy();}
 }
