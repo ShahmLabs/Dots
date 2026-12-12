@@ -36,6 +36,8 @@ using (var a = Start())
     Check(Decide(proposal).Status == "Locked" && !File.Exists(path), "lock blocks execution");
     context = context with { Locked = false, Gaming = true };
     Check(Decide(proposal).Status == "Gaming" && !File.Exists(path), "gaming blocks execution");
+    var blocked = Send("Check my PC");
+    Check(!blocked.Accepted && blocked.Chat.All(m => !m.Mine), "gaming rejects a send without claiming receipt");
     context = context with { Gaming = false };
     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
     File.WriteAllText(path, "user");
@@ -52,7 +54,7 @@ using (var a = Start())
     Check(!Directory.Exists(Path.Combine(root, "Skills")), "rejected skill stays inactive");
     Decide(Send("/skill daily /health").Approvals.Single());
     var queued = Send("/run daily");
-    Check(queued.Chat.Last().Receipt == "Received" && Call("state", id: queued.Version).Unchanged, "persisted delivery and unchanged poll");
+    Check(queued.Accepted && queued.Chat.Last().Receipt == "Received" && Call("state", id: queued.Version).Unchanged, "persisted delivery and unchanged poll");
     Check(Send("/health").Notice == "Already queued.", "deduplication");
     a.Tick();
     for (int i = 0; i < 100 && Call().Status == "Investigating"; i++) await Task.Delay(25);

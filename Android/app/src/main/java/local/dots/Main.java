@@ -114,7 +114,7 @@ public class Main extends Activity {
     ScrollView scroll;
     String tab="Chat",previous="";
     JSONObject state;
-    boolean waiting,online;
+    boolean waiting,online,sending;
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     LinearLayout row(int orientation){
         LinearLayout l=new LinearLayout(this);l.setOrientation(orientation);l.setGravity(Gravity.CENTER_VERTICAL);return l;
@@ -150,7 +150,7 @@ public class Main extends Activity {
         scroll=new ScrollView(this);scroll.setFillViewport(true);list=row(1);scroll.addView(list);layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         replyBar=label("",14,false);replyBar.setSingleLine();replyBar.setEllipsize(android.text.TextUtils.TruncateAt.END);
         replyBar.setOnClickListener(v->resetReply());layout.addView(replyBar);resetReply();
-        actions=row(0);input=new EditText(this);input.setMaxLines(4);input.setBackground(null);input.setPadding(dp(10),0,dp(8),0);input.setTextSize(15);layout.addView(actions);
+        actions=row(0);input=new EditText(this);input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1500)});input.setMaxLines(4);input.setBackground(null);input.setPadding(dp(10),0,dp(8),0);input.setTextSize(15);layout.addView(actions);
         setContentView(layout);
         try{
             link=new Link(this);
@@ -234,7 +234,7 @@ public class Main extends Activity {
             Button plus=button("+",()->{});plus.setTextSize(21);plus.setOnClickListener(this::tools);
             plus.setContentDescription("Suggestions");actions.addView(plus,dp(40),dp(40));
             input.setHint("Send a message");grow(actions,input);input.setEnabled(online);
-            Button submit=button("↑",()->send("send",input.getText().toString(),replying));
+            Button submit=button("↑",()->send("send",input.getText().toString(),replying));submit.setEnabled(online);
             submit.setTextColor(0xffffffff);submit.setContentDescription("Send");submit.setTextSize(20);submit.setBackground(shape(0xff0cb2f6,22));
             actions.addView(submit,dp(40),dp(40));
             scroll.post(()->scroll.scrollTo(0,list.getHeight()));
@@ -242,6 +242,11 @@ public class Main extends Activity {
     }
     void send(String op,String text,JSONObject item){
         if(link==null || (waiting && op.equals("state")) || !link.paired() && !op.equals("pair"))return;
+        boolean chat=op.equals("send");
+        if(chat){
+            if(sending || !online || text.trim().isEmpty())return;
+            sending=true;
+        }
         waiting=true;
         String version=op.equals("state") && state!=null && online?state.optString("Version"):"";
         io.execute(()->{
@@ -253,7 +258,7 @@ public class Main extends Activity {
                     });
                 });
                 runOnUiThread(()->{
-                    waiting=false;
+                    waiting=false;if(chat)sending=false;
                     if(isDestroyed())return;
                     if(next.optBoolean("Unchanged")){draft(next.optString("Draft"));return;}
                     boolean refresh=!online || !next.toString().equals(previous) || op.equals("send");
@@ -262,15 +267,18 @@ public class Main extends Activity {
                     state=next;previous=next.toString();online=true;
                     status.setText(state.optString("Status"));animateFace(status.getText().toString());
                     if(op.equals("pair"))tab="Chat";
-                    if(op.equals("send") || op.equals("pair"))input.setText("");
+                    if(op.equals("pair"))input.setText("");
+                    if(chat && next.optBoolean("Accepted",next.optString("Notice").isEmpty())){
+                        if(tab.equals("Chat") && text.contentEquals(input.getText()))input.setText("");
+                        if(replying==item)resetReply();
+                    }
                     String notice=state.optString("Notice");
                     if(!notice.isEmpty())Toast.makeText(this,notice,Toast.LENGTH_LONG).show();
-                    if(op.equals("send"))resetReply();
                     if(refresh)render();
                     draft(next.optString("Draft"));
                     if(op.equals("send")){handler.removeCallbacks(poll);if(resumed)handler.postDelayed(poll,160);}
                 });
-            }catch(Exception e){runOnUiThread(()->{waiting=false;online=false;status.setText("Offline · read only");animateFace("Offline");render();});}
+            }catch(Exception e){runOnUiThread(()->{waiting=false;if(chat)sending=false;online=false;status.setText("Offline · read only");animateFace("Offline");render();});}
         });
     }
     void notifyUser(){

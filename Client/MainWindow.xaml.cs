@@ -31,7 +31,7 @@ public partial class MainWindow : Window
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(3) };
     readonly ObservableCollection<Item> messages = new();
     string replying = "", motion = "";
-    bool exiting;
+    bool exiting, sending;
     State? last;
     DateTime lastAlert;
     readonly string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Dots");
@@ -71,7 +71,7 @@ public partial class MainWindow : Window
             if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.Control) { NavigateTo(0); Input.Focus(); }
         };
     }
-    void Open() { Show(); WindowState = WindowState.Normal; Activate(); }
+    internal void Open() { Show(); WindowState = WindowState.Normal; Activate(); }
     static void Bind(ListBox list, Item[] items)
     {
         if (list.ItemsSource is Item[] old && old.SequenceEqual(items)) return;
@@ -186,24 +186,25 @@ public partial class MainWindow : Window
             Display(s.Chat, s.Draft); Bind(Tasks, s.Tasks); Bind(Approvals, s.Approvals); Bind(Memory, s.Memory); Bind(Devices, s.Devices);
             var newest = s.Chat.LastOrDefault();
             if (!s.Quiet && !IsActive && Mute.IsChecked != true && last != null && DateTime.Now > lastAlert.AddMinutes(2)
-                && (s.Approvals.Length > last.Approvals.Length || newest != last.Chat.LastOrDefault() && newest?.Title.StartsWith("You") == false))
+                && (s.Approvals.Length > last.Approvals.Length || newest?.Id != last.Chat.LastOrDefault()?.Id && newest?.Title.StartsWith("You") == false))
             {
                 tray.ShowBalloonTip(5000, "Dots", s.Approvals.Length > 0 ? "Review pending changes" : "New message", Forms.ToolTipIcon.Info);
                 lastAlert = DateTime.Now;
             }
             if (s.Quiet) reader?.SpeakAsyncCancelAll();
-            else if (Speak.IsChecked == true && last != null && newest is { Mine: false } && newest != last.Chat.LastOrDefault() && IsActive)
+            else if (Speak.IsChecked == true && last != null && newest is { Mine: false } && newest.Id != last.Chat.LastOrDefault()?.Id && IsActive)
             {
                 try { reader ??= new(); reader.SpeakAsync(newest.Body); }
                 catch (Exception) { Speak.IsChecked = false; Notice.Text = "Local speech unavailable."; }
             }
             last = s;
             tray.Text = "Dots · " + s.Status;
-            return s.Notice == "" || s.Notice == "Remembered." || s.Notice.StartsWith("Review");
+            return s.Accepted;
         }
         catch (Exception)
         {
             SetProp(new WindowInteropHelper(this).Handle, "Dots.Status.v1", 5);
+            if (last != null && q.Op == "send") Display(last.Chat, "");
             last = null;
             Animate("Offline");
             timer.Interval = TimeSpan.FromSeconds(3);
@@ -215,12 +216,18 @@ public partial class MainWindow : Window
     }
     async void SendClick(object sender, RoutedEventArgs e)
     {
-        var text = Input.Text.Trim();
-        if (text == "") return;
-        Input.Clear();
+        var text = Input.Text;
+        if (sending || string.IsNullOrWhiteSpace(text)) return;
         string parent = replying;
-        ClearReply(null, e);
-        if (await Call(new("send", text, parent)) && last?.Notice.StartsWith("Review") == true) NavigateTo(2);
+        sending = true;
+        try
+        {
+            if (!await Call(new("send", text.Trim(), parent))) return;
+            if (Input.Text == text) Input.Clear();
+            if (replying == parent) ClearReply(null, e);
+            if (last?.Notice.StartsWith("Review") == true) NavigateTo(2);
+        }
+        finally { sending = false; }
     }
     void MessageKey(object sender, KeyEventArgs e) { if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None) { e.Handled = true; SendClick(sender, e); } }
     async void StopClick(object sender, RoutedEventArgs e) => await Call(new(Stop.ToolTip.ToString() == "Resume" ? "resume" : "stop"));

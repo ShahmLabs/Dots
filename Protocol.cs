@@ -14,7 +14,10 @@ record Item(string Id, string Title, string Body, string Digest = "", string Det
 }
 record State(string Status, Item[] Chat, Item[] Tasks, Item[] Approvals, Item[] Memory, Item[] Devices,
     string Notice = "", string Secret = "", bool Quiet = false,
-    string Name = "Dot", string Instructions = "", string Model = "", Item[]? Scheduled = null, string Version = "", string Draft = "", bool Unchanged = false, string DiscordStatus = "");
+    string Name = "Dot", string Instructions = "", string Model = "", Item[]? Scheduled = null, string Version = "", string Draft = "", bool Unchanged = false, string DiscordStatus = "")
+{
+    public bool Accepted => Notice is "" or "Remembered." or "Scheduled." || Notice.StartsWith("Review", StringComparison.Ordinal);
+}
 
 static class Wire
 {
