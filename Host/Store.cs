@@ -155,7 +155,7 @@ sealed class Store : IDisposable
         using var sanitize = copy.CreateCommand();
         sanitize.CommandText = """
             begin;
-            delete from entries where kind='device';
+            delete from entries where kind in ('device','plan','sample');
             update entries set kind='task',status='Cancelled on restore'
                 where kind in ('approval','schedule') or (kind='task' and status in ('Queued','Paused','Investigating','Executing','Verifying','Approved'));
             commit;

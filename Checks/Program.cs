@@ -16,7 +16,7 @@ Check(Tools.Partial("{\"tool\":\"none\",\"answer\":\"hello") == "hello" && Tools
 Agent Start() => new(root, cfg, () => context);
 static void Check(bool ok, string label)
 {
-    if (!ok) throw new Exception(label);
+    if (!ok) { Console.Error.WriteLine("FAIL " + label); Environment.Exit(1); }
     Console.WriteLine("PASS " + label);
 }
 string path = Path.Combine(root, "Notes", "meeting.txt");
@@ -53,15 +53,20 @@ using (var a = Start())
     Decide(skill, "deny");
     Check(!Directory.Exists(Path.Combine(root, "Skills")), "rejected skill stays inactive");
     Decide(Send("/skill daily /health").Approvals.Single());
-    var queued = Send("/run daily");
+    var queued = Send("Hello");
     Check(queued.Accepted && queued.Chat.Last().Receipt == "Received" && Call("state", id: queued.Version).Unchanged, "persisted delivery and unchanged poll");
-    Check(Send("/health").Notice == "Already queued.", "deduplication");
+    Check(Send("Hello").Notice == "Already queued.", "deduplication");
+    a.Tick();
+    for (int i = 0; i < 100 && Call().Status == "Investigating"; i++) await Task.Delay(25);
+    var read = Send("/run daily").Approvals.Single();
+    Check(Send("/health").Notice == "Already awaiting approval.", "no duplicate pending read");
+    Decide(read);
     a.Tick();
     for (int i = 0; i < 100 && Call().Status == "Investigating"; i++) await Task.Delay(25);
     Check(Call().Chat.Last().Body.Contains("RAM available"), "approved skill readback");
     var chat = Call().Chat;
-    Check(chat.Any(m => m.Receipt == "Responded") && Call("react", "👍", chat.Last().Id).Chat.Last().Reaction == "👍", "response receipt and reaction");
-    var m = Send("/remember morning coffee").Memory.Single();
+    Check(chat.Any(m => m.Receipt == "Unavailable") && Call("react", "👍", chat.Last().Id).Chat.Last().Reaction == "👍", "offline reply receipt and reaction");
+    var m = Decide(Send("/remember morning coffee").Approvals.Single()).Memory.Single();
     Call("edit", "morning tea", m.Id);
     using (var db = new Store(dbFile)) Check(db.Recall("tea") == "morning tea" && db.Recall("coffee") == "", "memory correction and retrieval");
     a.Endpoint = "test";
@@ -119,8 +124,8 @@ using (var a = Start())
     Check(Send("/health").Status == "Paused" && Call("cancel", id: "pause").Status == "Paused", "pause persists until explicit resume");
     Call("resume");
     Call("profile", "Use short replies", "Birch");
-    Send("/every 10 /health");
-    Send("/in 5 coffee");
+    Decide(Send("/every 10 /health").Approvals.Single());
+    Decide(Send("/in 5 coffee").Approvals.Single());
     Check(Call().Scheduled?.Length == 2, "one-time and recurring schedules");
     using (var db = new Store(dbFile))
     {
@@ -140,6 +145,10 @@ using (var a = Start())
     for (int i = 0; i < 100 && Call().Status == "Investigating"; i++) await Task.Delay(25);
     Check(Call().Chat.Last() is { Digest: "reminder", Body: "Reminder · coffee" }, "due reminder uses its own notification channel");
     var timer = Call().Scheduled!.Single(t => t.Title.StartsWith("Every"));
+    using (var db = new Store(dbFile)) db.Run("update entries set due=$p1 where id=$p0", timer.Id, Store.Now);
+    a.Tick();
+    Check(Call().Approvals.Single().Title == "Check computer health", "scheduled checks wait for approval each time");
+    Decide(Call().Approvals.Single(), "deny");
     Check(Call("toggle", id: timer.Id).Scheduled!.Any(t => t.Title.StartsWith("Paused")), "pause an individual recurring check");
     Check(Tools.Findings("WUD:4302 · HTTP 200\napp - Up 4 days (healthy)") == "", "healthy checks remain silent");
     Check(Tools.Findings("app - Up 2 hours (unhealthy)") == Tools.Findings("app - Up 3 hours (unhealthy)") && Tools.Findings("app - Up 3 hours (unhealthy)") != "", "ignore uptime changes in alerts");
@@ -172,5 +181,48 @@ using (var a = Start())
     var state = a.Handle(new("state"), true);
     Check(state.Scheduled?.Length == 0 && state.Devices.Length == 0 && state.Name == "Birch", "restore invalidates devices and timers, keeps profile");
     Check(state.Memory.Single().Body == "morning tea" && state.Approvals.Length == 0 && state.Tasks.Length > 0, "backup restore");
+}
+var plannerRoot = Path.Combine(root, "planner");
+var plannerSettings = new Settings { Inference = false, Proactive = false };
+Agent Planner() => new(plannerRoot, plannerSettings, () => context with { App = "Editor" });
+Item pending;
+using (var agent = Planner())
+{
+    State SendPlan(string command) => agent.Handle(new("send", "/plan " + command), true);
+    Check(SendPlan("/health\n/delete files").Approvals.Length == 0, "reject unsupported steps before starting a plan");
+    var plan = SendPlan("/health\n/note snapshot {result}\n/in 20 reminder Review snapshot");
+    pending = plan.Approvals.Single();
+    agent.Tick();
+    Check(pending.Title.Contains("Step 1 of 3") && agent.Handle(new("state"), true).Tasks.Length == 0, "planning runs nothing before approval");
+}
+using (var agent = Planner())
+{
+    State State() => agent.Handle(new("state"), true);
+    State Decide(Item item, string op = "approve") => agent.Handle(new(op, Id: item.Id, Digest: item.Digest), true);
+    Decide(pending);
+    agent.Tick();
+    for (int i = 0; i < 100 && State().Status == "Investigating"; i++) await Task.Delay(25);
+    var note = State().Approvals.Single();
+    var snapshot = Path.Combine(plannerRoot, "Notes", "snapshot.txt");
+    Check(note.Title.Contains("Step 2 of 3") && note.Body.Contains("RAM available") && !File.Exists(snapshot), "restart keeps the plan and previews actual results");
+    var timer = Decide(note).Approvals.Single();
+    Check(File.ReadAllText(snapshot).Contains("RAM available") && State().Scheduled!.Length == 0 && timer.Title.Contains("Step 3 of 3"), "verified note does not approve reminder");
+    Check(Decide(timer, "deny").Chat.Last().Body.Contains("stopped") && State().Scheduled!.Length == 0, "denial stops remaining steps");
+    var pair = agent.Handle(new("send", "/plan /remember prefers tea\n/in 10 reminder Tea"), true);
+    var last = Decide(pair.Approvals.Single()).Approvals.Single();
+    Check(Decide(last).Chat.Last().Body.Contains("Plan complete") && State().Scheduled!.Length == 1, "verified completion follows up in chat");
+    var expiring = agent.Handle(new("send", "/plan /health\n/remember stale"), true).Approvals.Single();
+    using var store = new Store(Path.Combine(plannerRoot, "dots.db"));
+    store.Run("update entries set due=0 where id=$p0", expiring.Id);
+    agent.Tick();
+    Check(State().Approvals.Length == 0 && State().Chat.Last().Body.Contains("Expired"), "expired plans do not continue");
+    var slot = Store.Hash("Editor:" + DateTime.Now.Hour);
+    store.Add("sample", "Observed", "Editor", digest: slot, id: slot + DateTime.Today.AddDays(-2).ToString("yyyyMMdd"));
+    store.Add("sample", "Observed", "Editor", digest: slot, id: slot + DateTime.Today.AddDays(-1).ToString("yyyyMMdd"));
+    agent.Handle(new("observe", "on"), true);
+    agent.Tick();
+    Check(State().ObserveApps && State().Approvals.Single().Title.Contains("Step 1") && State().Memory.Length == 1, "routine observation proposes without saving a preference");
+    agent.Handle(new("observe", "off"), true);
+    Check(!State().ObserveApps && store.Scalar("select count(*) from entries where kind='sample'") == "0", "disabling observation clears samples");
 }
 Directory.Delete(root, true);

@@ -197,7 +197,8 @@ public partial class MainWindow : Window
             timer.Interval = TimeSpan.FromMilliseconds(!IsVisible ? 5000 : s.Status is "Queued" or "Investigating" or "Responding" ? 150 : 2000);
             Animate(s.Status);
             Status.Text = s.Status;
-            BotSettings.Visibility = link.Remote ? Visibility.Collapsed : Visibility.Visible;
+            ObserveApps.IsChecked = s.ObserveApps;
+            Observation.Visibility = BotSettings.Visibility = link.Remote ? Visibility.Collapsed : Visibility.Visible;
             BotStatus.Text = s.DiscordStatus;
             bool configured = s.DiscordStatus != "Not connected";
             BotSetup.Visibility = configured ? Visibility.Collapsed : Visibility.Visible;
@@ -295,6 +296,11 @@ public partial class MainWindow : Window
         finally { sending = false; }
     }
     void MessageKey(object sender, KeyEventArgs e) { if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None) { e.Handled = true; SendClick(sender, e); } }
+    async void ObservationClick(object sender, RoutedEventArgs e)
+    {
+        if (!await Call(new("observe", ObserveApps.IsChecked == true ? "on" : "off")))
+            ObserveApps.IsChecked = last?.ObserveApps == true;
+    }
     async void StopClick(object sender, RoutedEventArgs e) => await Call(new(Stop.ToolTip.ToString() == "Resume" ? "resume" : "stop"));
     async void PauseClick(object sender, RoutedEventArgs e) => await Call(new(last?.Status == "Paused" ? "resume" : "pause"));
     void Navigate(object sender, RoutedEventArgs e) => NavigateTo(int.Parse((string)((Button)sender).Tag));

@@ -16,8 +16,8 @@ static class Tools
 
     public static string Acknowledge(string question)
     {
-        if (Regex.IsMatch(question, @"(?i)\b(check|running|status|healthy|working|usage|available|inspect|monitor|down)\b")) return "I’ll check that now.";
-        if (Regex.IsMatch(question, @"(?i)\b(research|look up|find|search)\b")) return "I’ll look into it.";
+        if (Regex.IsMatch(question, @"(?i)\b(check|running|status|healthy|working|usage|available|inspect|monitor|down)\b")) return "On it.";
+        if (Regex.IsMatch(question, @"(?i)\b(research|look up|find|search)\b")) return "Got it.";
         if (Regex.IsMatch(question, @"(?i)\b(remind|schedule|remember|create|note|plan|explain|compare|summarize|write)\b") || question.Length > 65) return "On it.";
         return "";
     }
@@ -174,7 +174,7 @@ static class Tools
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://ollama.lab.home.arpa/api/chat")
         {
-            Content = JsonContent.Create(new { model, stream = true, format = "json", messages, options = new { num_predict = 1024 } })
+            Content = JsonContent.Create(new { model, stream = true, think = false, format = "json", messages, options = new { num_predict = 1024 } })
         };
         request.Headers.AcceptEncoding.ParseAdd("identity");
         using var res = await local.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -192,7 +192,12 @@ static class Tools
             if (root.GetProperty("model").GetString() != model) throw new InvalidDataException();
             var part = root.GetProperty("message").GetProperty("content").GetString();
             buffer.Append(part);
-            if (root.GetProperty("done").GetBoolean()) return buffer.ToString();
+            if (root.GetProperty("done").GetBoolean())
+            {
+                if (buffer.Length == 0 || root.TryGetProperty("done_reason", out var reason) && reason.GetString() == "length")
+                    throw new InvalidDataException();
+                return buffer.ToString();
+            }
             if (progress != null && !string.IsNullOrEmpty(part) && buffer.Length >= next)
             {
                 var partial = Partial(buffer.ToString());
@@ -215,6 +220,8 @@ static class Tools
                 Answer exactly QUIET if there is no new finding that meets the requested condition. Do not ask for instructions or create reminders in monitoring mode.
                 Output only JSON with exactly two keys. Always put tool FIRST and answer SECOND, like {"tool":"none","answer":"Hey! How’s it going?"}. Write like a person texting. Use short, natural paragraphs. Skip boilerplate and extra greetings.
                 Use Markdown where it helps: short headings, bold key facts, lists, fenced code with a language, and compact pipe tables with a header and separator for comparisons or rows of data. Use plain text for casual chat. Never invent data to fill a table.
+                When multiple actions are needed, plan 2 to 5 steps as a single JSON string separated by escaped newlines. Use {"tool":"plan","answer":"/health\n/note pc-report {result}\n/in 30 reminder Check the PC again"} for checking PC health, saving the report and reminding the user. Never add unrelated steps.
+                A plan can include /health, /processes, /services, /windows, /app Name, /open Name, /research topic, /note name text, /remember text, /in minutes reminder text. Use {result} as the entire note text to save the immediately preceding check or research result. Each step requires separate approval. Never report success in advance.
                 To obtain current PC data use {"tool":"health","answer":""} for CPU, disk and RAM,
                 or {"tool":"processes","answer":""} for the largest processes, or {"tool":"services","answer":""} for the homelab, or {"tool":"windows","answer":""} for open desktop apps. Use at most one read.
                 For questions like "is Codex running on my PC?" use {"tool":"app","answer":"Codex"} to look up that exact process. Never infer task completion from CPU use.
@@ -240,7 +247,7 @@ static class Tools
             role = "system",
             content = publicChat ?
             "You are Dot, chatting in a public Discord channel. You have no desktop or private data access here. Respond briefly as JSON {\"tool\":\"none\",\"answer\":\"...\"}." :
-            messages[0].content + " This is private Discord chat. Use brief bullet lists for comparisons. Discord cannot render tables. Reads only. For changes ask the user to open Dots."
+            messages[0].content + " This is private Discord chat. Use brief bullet lists for comparisons. Discord cannot render tables. Actions and checks are proposed for approval in the local Dots app."
         };
         for (int round = 0; round < 2; round++)
         {
@@ -251,19 +258,27 @@ static class Tools
             try { raw = await Stream(model, messages, progress, ct); }
             catch (HttpRequestException) { return "AWAC unavailable. I couldn’t reach the loaded model."; }
             var reply = JsonSerializer.Deserialize<JsonElement>(raw);
+            if (reply.ValueKind != JsonValueKind.Object || !reply.TryGetProperty("answer", out var body) ||
+                body.ValueKind != JsonValueKind.String) throw new InvalidDataException();
+            var answer = body.GetString()!;
+            string? tool = reply.TryGetProperty("tool", out var kind) && kind.ValueKind == JsonValueKind.String ? kind.GetString() : throw new InvalidDataException();
             if (reply.EnumerateObject().Count() != 2) throw new InvalidDataException();
-            var answer = reply.GetProperty("answer").GetString()!;
-            string? tool = reply.GetProperty("tool").GetString();
             if (monitoring && round == 0 && tool == "none") tool = "health";
             if (tool == "none" && answer.Length is > 0 and <= 4000 && !Sensitive(answer)) return answer;
-            if (publicChat || (discord && tool == "propose")) return "Please open Dots for that request.";
-            if (!monitoring && tool == "propose" && (round == 0 || answer.StartsWith("/focus ")) && answer.Length is > 0 and <= 1400 && !Sensitive(answer))
+            if (publicChat) return "Please open Dots for that request.";
+            if (!monitoring && (tool is "plan" or "propose") && answer.Length is > 0 and <= 1400 && !Sensitive(answer))
             {
                 propose(answer);
                 return "Please review the proposed change.";
             }
             if (round != 0 || tool is not ("health" or "processes" or "services" or "windows" or "app")) break;
             ct.ThrowIfCancellationRequested();
+            if (!monitoring)
+            {
+                if (tool == "app" && !Regex.IsMatch(answer, @"^[\p{L}\p{N} ._+-]{1,60}$")) return "Which application should I check?";
+                propose(tool == "app" ? "/app " + answer.Trim() : "/" + tool);
+                return "Please review the proposed check.";
+            }
             var evidence = tool == "app" ? await DesktopApps.Status(answer.Trim(), ct) : tool == "health" ? Health(context) : tool == "services" ? await Services(cfg, ct) : tool == "windows" ? Windows() : Processes();
             if (Sensitive(evidence)) break;
             messages.Add(new { role = "assistant", content = raw });

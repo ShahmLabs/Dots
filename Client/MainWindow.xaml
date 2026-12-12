@@ -278,6 +278,10 @@
      <Separator Background="#393939" Margin="0,20,0,18"/>
      <TextBlock Style="{StaticResource Section}" Text="On this device"/>
      <CheckBox Name="Speak" Content="Read new replies aloud" Margin="0,0,0,6"/>
+     <StackPanel Name="Observation" Visibility="Collapsed" Margin="0,0,0,8">
+      <CheckBox Name="ObserveApps" Content="Notice app routines" Click="ObservationClick"/>
+      <TextBlock Foreground="#A9A9A9" FontSize="13" TextWrapping="Wrap" Margin="0,2,38,0" Text="Uses foreground app names only. Turning this off clears saved samples."/>
+     </StackPanel>
      <Button Style="{StaticResource SettingRow}" Content="Notifications" Tag="6" Click="Navigate"/>
      <Button Style="{StaticResource SettingRow}" Name="BotSettings" Content="Discord" Tag="7" Click="Navigate" Visibility="Collapsed"/>
      <Button Style="{StaticResource SettingRow}" Content="Connected devices" Tag="8" Click="Navigate"/>

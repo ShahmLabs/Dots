@@ -54,14 +54,26 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
     }
     public static string Describe(string text)
     {
-        if (text.StartsWith("/remember ")) return text[10..];
+        if (text.StartsWith("reminder ")) return "Remind me to " + text[9..];
+        if (text.StartsWith("/remember ")) return "Remember " + text[10..];
+        if (text.StartsWith("/app ")) return "Check whether " + text[5..] + " is running";
+        if (text.StartsWith("/inspect ")) return "Inspect process " + text[9..];
+        if (text.StartsWith("/note ")) return "Create note " + text[6..].Split(' ')[0] + (text.EndsWith(" {result}") ? " from the previous result" : "");
+        if (text.StartsWith("/open ")) return "Open " + text[6..];
+        if (text.StartsWith("/research ")) return "Research " + text[10..];
         var parts = text.Split(' ', 3);
         if (parts.Length == 3 && parts[0] is "/in" or "/every" or "/watch")
             return (parts[0] == "/in" ? "In " : "Every ") + parts[1] + " min · " + Describe(parts[2]);
         return text switch { "/health" => "Check computer health", "/services" => "Check my homelab", "/processes" => "Review running apps", "/windows" => "List desktop windows", _ => text };
     }
+    public string PendingId { get; private set; } = "";
     public string Suggest(string command)
     {
+        PendingId = "";
+        if (Tools.Sensitive(command)) return "I can’t propose that with sensitive text.";
+        if (ValidSkill(command) || command == "/windows" || Regex.IsMatch(command, @"^/app [\p{L}\p{N} ._+-]{1,60}$") ||
+            command.StartsWith("/inspect ") && int.TryParse(command[9..], out int pid) && pid > 0)
+            return Queue(new("Check", Describe(command), command, "local"));
         if (command.StartsWith("/open "))
         {
             var app = DesktopApps.Prepare(command[6..].Trim());
@@ -90,12 +102,15 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         var id = Random(8);
         long due = Now + 300;
         db.Add("approval", "Pending", c.Json, due, c.Digest(id, due), id);
+        PendingId = id;
         return "Review the proposed change before I go ahead.";
     }
     public Item Preview(Entry e)
     {
         var c = Change.Parse(e);
         bool add = c.Before == "absent";
+        if (c.Kind == "Check")
+            return new(e.Id, c.Name, $"Read once and show the results in your paired chats.\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}", e.Digest);
         if (c.Kind == "Open")
             return new(e.Id, "Open " + c.Name, $"Start this application on the desktop without arguments. It may restore prior windows. Close it manually to exit.\n{e.Id} · Expires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest);
         if (c.Kind == "Discord")
@@ -132,7 +147,7 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         var c = Change.Parse(e);
         if (req.Op != "approve" || c.Digest(e.Id, e.Due) != req.Digest || e.Due <= Now || !allowed())
             return "Approval unavailable.";
-        if (c.Kind is "Research" or "Discord")
+        if (c.Kind is "Research" or "Discord" or "Check")
         {
             if (c.Kind == "Discord" && DiscordChannel.Preview(root, c.Content) != c) { db.Move(e, "Invalidated"); return "Discord connection changed."; }
             db.Move(e, "Approved");

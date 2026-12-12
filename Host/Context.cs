@@ -9,7 +9,7 @@ record Settings
     public string[] Games { get; init; } = ["LobotomyCorp", "pathogenic", "Unharvest", "portal2", "Client-Win64-Shipping", "Wuthering Waves"];
     public string[] IgnoreFullscreen { get; init; } = [];
     public bool Proactive { get; init; } = true;
-    public bool ObserveApps { get; init; }
+    public bool ObserveApps { get; set; }
     public int CooldownSeconds { get; init; } = 30;
     public int MinFreeMB { get; init; } = 1024;
     public int QuietFrom { get; init; } = 22;
