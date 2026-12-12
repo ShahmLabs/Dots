@@ -1,6 +1,6 @@
 @echo off
 setlocal
-set "app=%~dp0dist\Dots-0.3.2"
+set "app=%~dp0dist\Dots-0.4.0"
 if exist "%~dp0Desktop\Dots.Host.exe" set "app=%~dp0"
 if not exist "%app%\Desktop\Dots.Host.exe" (
   echo Run Build.ps1 first.
