@@ -9,15 +9,24 @@ static class DiscordBot
     public static bool Accept(ulong owner, ulong guild, ulong author, ulong sourceGuild, bool bot)
         => !bot && owner != 0 && guild != 0 && owner == author && guild == sourceGuild;
 
-    static readonly Regex Problem = new(@"\b(outage|unreachable|unavailable|offline|crash(?:ed|ing)?|broken|failed|failing|failure|critical|timed? out|not working|(?:server|service|site|app|api|website|bot|database) (?:is )?down|5(?:00|02|03|04) error)\b|متعطل|مش شغال|عطل|توقف عن العمل", RegexOptions.IgnoreCase);
+    static readonly Regex Problem = new(@"\b(outage|unreachable|unavailable|offline|crash(?:ed|ing)?|broken|failed|failing|failure|critical|timed? out|timeout|not working|(?:server|service|site|app|api|website|bot|database) (?:is )?down|(?:http |error )50[0234]|50[0234] error)\b|متعطل|مش شغال|عطل|توقف عن العمل", RegexOptions.IgnoreCase);
+    static readonly Regex ZeroCounts = new(@"(?i)\b(?:critical(?: events)?|failures?|errors?|failed|timeouts?)\W{1,12}0\b|\b(?:no|zero|0)\s+(?:critical(?: events)?|failed|failures?|errors?|timeouts?)\b");
     static string Body(IMessage message) => string.Join("\n", new[] { message.Content }.Concat(
         message.Embeds.SelectMany(e => new[] { e.Title, e.Description }.Concat(e.Fields.Select(f => f.Value))))).Trim();
 
-    public static bool Incident(string body) => body.Length is > 0 and <= 4000 && Problem.IsMatch(body) &&
-        !Regex.IsMatch(body, @"(?i)\b(resolved|fixed|recovered|back online|no longer|false alarm|test alert|zero failures)\b") && !Tools.Sensitive(body);
+    public static bool Incident(string body) => body.Length is > 0 and <= 4000 && Problem.IsMatch(ZeroCounts.Replace(body, "")) &&
+        !Regex.IsMatch(body, @"(?i)\b(resolved|fixed|recovered|back online|no longer|false alarm|test alert)\b") && !Tools.Sensitive(body);
 
     public static string Draft(string body) =>
         Regex.IsMatch(body, @"[\u0600-\u06FF]") ? "هل المشكلة ما زالت مستمرة؟ أي خدمة تأثرت ومتى بدأت؟" :
+        Regex.IsMatch(body, @"(?i)\b(502|503|504|timed? out|timeout)\b") ?
+        "Is the request timing out every time or only occasionally? Which service and approximate time should we check?" :
+        Regex.IsMatch(body, @"(?i)\b(backup|backups)\b") ?
+        "When was the last successful backup? Is this affecting one job or all of them?" :
+        Regex.IsMatch(body, @"(?i)\b(deploy|deployment|build|pipeline)\b") ?
+        "Which stage failed, and is the previous version still working?" :
+        Regex.IsMatch(body, @"(?i)\b(login|sign.in|logging in)\b") ?
+        "Is this affecting everyone or only one account? Please keep sign-in codes and account details private." :
         Regex.IsMatch(body, @"(?i)\b(crash|crashed|crashing|broken|not working)\b") ?
         "Is this still happening? What were you trying to do just before it stopped working?" :
         "Is this still affecting anyone? Which service is affected, and when did it start?";

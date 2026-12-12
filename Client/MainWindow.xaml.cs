@@ -387,13 +387,46 @@ public partial class MainWindow : Window
         var visible = selected == null ? Visibility.Collapsed : Visibility.Visible;
         if (list == Tasks) TaskActions.Visibility = selected != null && Regex.IsMatch(selected.Title, @"^(Queued|Paused|Investigating)\b") ? Visibility.Visible : Visibility.Collapsed;
         if (list == Devices) Revoke.Visibility = visible;
-        if (list == Approvals) ApprovalActions.Visibility = visible;
+        if (list == Approvals)
+        {
+            ApprovalActions.Visibility = visible;
+            bool reply = selected?.Title == "Reply in Discord";
+            Revise.Visibility = reply ? Visibility.Visible : Visibility.Collapsed;
+            Approve.Content = reply ? "Approve & post" : "Approve selected";
+        }
         if (list == Scheduled)
         {
             ScheduleActions.Visibility = visible;
             ScheduleToggle.Visibility = selected?.Title.StartsWith("Once") == true ? Visibility.Collapsed : Visibility.Visible;
             ScheduleToggle.Content = selected?.Title.StartsWith("Paused") == true ? "Resume" : "Pause";
         }
+    }
+    async void EditReply(object sender, RoutedEventArgs e)
+    {
+        if (Approvals.SelectedItem is not Item { Title: "Reply in Discord" } draft) return;
+        var field = new TextBox
+        {
+            Text = draft.Detail, AcceptsReturn = true, MaxLength = 1500, TextWrapping = TextWrapping.Wrap,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        var panel = new DockPanel { Margin = new Thickness(16) };
+        var dialog = new Window
+        {
+            Owner = this, Title = "Edit Discord reply", Content = panel, Width = Math.Min(Width, 500), Height = 290,
+            MinWidth = 340, MinHeight = 220, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Resources = Resources, Background = Background, FontFamily = FontFamily, FontSize = FontSize, ShowInTaskbar = false
+        };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+        var save = new Button { Content = "Save draft", Style = (Style)FindResource("Primary") };
+        save.Click += (_, _) => dialog.DialogResult = true;
+        buttons.Children.Add(new Button { Content = "Cancel", IsCancel = true, Margin = new Thickness(0, 0, 8, 0) });
+        buttons.Children.Add(save);
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        panel.Children.Add(buttons);
+        panel.Children.Add(field);
+        dialog.Loaded += (_, _) => { field.Focus(); field.CaretIndex = field.Text.Length; };
+        if (dialog.ShowDialog() == true)
+            await Call(new("revise-reply", field.Text, draft.Id, Digest: draft.Digest));
     }
     async void ActionClick(object sender, RoutedEventArgs e)
     {

@@ -97,6 +97,24 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         return "I couldn't validate the suggested command. Try /help.";
     }
     public string Reply(string target, string reply, string hash) => Queue(new("Reply", target, reply, hash));
+    public string ReviseReply(Request req)
+    {
+        if (db.Find(req.Id) is not { Kind: "approval", Status: "Pending" } entry || entry.Digest != req.Digest ||
+            entry.Due <= Now || Change.Parse(entry) is not { Kind: "Reply" } draft || draft.Digest(entry.Id, entry.Due) != req.Digest)
+            return "This draft expired or changed. Review the current request.";
+        string text = req.Text.Trim();
+        if (text.Length is 0 or > 1500 || Inbox.Private(text)) return "Use a short reply without private codes or credentials.";
+        if (text == draft.Content) return "Draft unchanged.";
+        var updated = draft with { Content = text };
+        string digest = updated.Digest(entry.Id, entry.Due);
+        db.Atomic(() =>
+        {
+            db.Move(entry, "Pending", updated.Json, "approval");
+            db.Run("update entries set digest=$p1 where id=$p0", entry.Id, digest);
+            db.Audit(entry.Id, "Revised " + digest);
+        });
+        return "Draft saved. Review it before posting.";
+    }
     string Queue(Change c)
     {
         if (db.Scalar("select count(*) from entries where kind='approval'") == "16") return "Too many pending changes.";
@@ -112,7 +130,7 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         var c = Change.Parse(e);
         bool add = c.Before == "absent";
         if (c.Kind == "Reply")
-            return new(e.Id, "Reply in Discord", $"Public reply to https://discord.com/channels/{c.Name}\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest);
+            return new(e.Id, "Reply in Discord", $"Public reply to https://discord.com/channels/{c.Name}\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest, Detail: c.Content);
         if (c.Kind == "Check")
             return new(e.Id, c.Name, $"Read once and show the results in your paired chats.\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}", e.Digest);
         if (c.Kind == "Open")

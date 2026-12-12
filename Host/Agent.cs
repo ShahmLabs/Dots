@@ -276,6 +276,7 @@ sealed partial class Agent : IDisposable
                     db.Backup(file);
                     notice = "Saved " + file;
                 }
+                else if (q.Op == "revise-reply") notice = broker.ReviseReply(q);
                 else if (q.Op is "approve" or "deny")
                 {
                     notice = broker.Decide(q);

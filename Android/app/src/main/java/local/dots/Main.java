@@ -272,15 +272,17 @@ public class Main extends Activity {
             if(!online)continue;
             LinearLayout buttons=row(0);
             if(tab.equals("Approvals")){
+                boolean reply=item.optString("Title").equals("Reply in Discord");
+                if(reply)buttons.addView(button("Edit",()->editReply(item)));
                 buttons.addView(button("Deny",()->send("deny","",item)));
-                buttons.addView(button("Approve",()->send("approve","",item)));
+                buttons.addView(button(reply?"Post reply":"Approve",()->send("approve","",item)));
             }else if(tab.equals("Scheduled") || tab.equals("Tasks") && item.optString("Title").matches("(Queued|Paused|Investigating).*"))
                 buttons.addView(button("Cancel",()->send("cancel","",item)));
             else if(tab.equals("Memory")) buttons.addView(button("Forget",()->send("forget","",item)));
             if(tab.equals("Scheduled") && !item.optString("Title").startsWith("Once"))
                 buttons.addView(button(item.optString("Title").startsWith("Paused")?"Resume":"Pause",()->send("toggle","",item)));
             if(buttons.getChildCount()>0){
-                if(buttons.getChildCount()>1)buttons.addView(new Space(this),1,new LinearLayout.LayoutParams(dp(8),1));
+                for(int gap=buttons.getChildCount()-1;gap>0;gap--)buttons.addView(new Space(this),gap,new LinearLayout.LayoutParams(dp(8),1));
                 buttons.setGravity(Gravity.END);buttons.setPadding(0,dp(6),0,0);list.addView(buttons);
             }
         }
@@ -296,6 +298,15 @@ public class Main extends Activity {
             actions.addView(submit,dp(40),dp(40));
             if(follow)scroll.post(()->scroll.scrollTo(0,list.getHeight()));
         }
+    }
+    void editReply(JSONObject item){
+        EditText field=new EditText(this);
+        field.setText(item.optString("Detail"));field.setSelection(field.length());
+        field.setMinLines(3);field.setMaxLines(8);field.setGravity(Gravity.TOP);
+        field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1500)});
+        new AlertDialog.Builder(this).setTitle("Edit Discord reply").setView(field)
+            .setNegativeButton("Cancel",null).setPositiveButton("Save draft",(d,w)->
+                send("revise-reply",field.getText().toString(),item)).show();
     }
     void send(String op,String text,JSONObject item){
         if(link==null || (waiting && op.equals("state")) || !link.paired() && !op.equals("pair"))return;

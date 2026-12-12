@@ -251,8 +251,9 @@
     </DockPanel></TabItem>
     <TabItem Header="Approvals"><DockPanel>
      <StackPanel Name="ApprovalActions" Visibility="Collapsed" DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button Name="Revise" Visibility="Collapsed" Content="Edit reply" Click="EditReply" Margin="0,0,8,0"/>
       <Button Content="Deny" Tag="deny" Click="ActionClick" Margin="0,0,8,0"/>
-      <Button Content="Approve selected" Background="#0CAEF2" Foreground="#161616" Tag="approve" Click="ActionClick"/>
+      <Button Name="Approve" Content="Approve selected" Background="#0CAEF2" Foreground="#161616" Tag="approve" Click="ActionClick"/>
      </StackPanel>
      <Grid>
       <TextBlock Name="NothingPending" Text="No pending approvals" Foreground="#ACACAC" HorizontalAlignment="Center" VerticalAlignment="Center"/>

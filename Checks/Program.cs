@@ -232,6 +232,8 @@ using (var agent = Planner())
     agent.Handle(new("observe", "off"), true);
     Check(!State().ObserveApps && store.Scalar("select count(*) from entries where kind='sample'") == "0", "disabling observation clears samples");
 }
+Check(!DiscordBot.Incident("Critical events: 0, errors: 0") && DiscordBot.Incident("Critical events: 0, backup failed") &&
+    DiscordBot.Draft("Backup failed").Contains("last successful backup"), "distinguish routine counts and actual failures");
 Check(DiscordBot.Incident("The API is down") && DiscordBot.Incident("الخادم مش شغال") &&
     !DiscordBot.Incident("Outage resolved") && !DiscordBot.Incident("hello") &&
     !DiscordBot.Incident("password reset failed"), "incident matching excludes secrets and recovery notices");
@@ -243,6 +245,15 @@ using (var agent = Planner())
     var reply = state.Approvals.Single(a => a.Title == "Reply in Discord");
     Check(reply.Body.Contains("/123/456/789") && !reply.Body.Contains("Notepad") && state.Chat.Last().Body.Contains("drafted"),
         "incident is a reviewable reply bound to the source, never a command");
+    const string replacement = "Is the website loading again for everyone?";
+    var revised = agent.Handle(new("revise-reply", replacement, reply.Id, Digest: reply.Digest), true)
+        .Approvals.Single(a => a.Id == reply.Id);
+    Check(revised.Detail == replacement && revised.Body.Contains(replacement) && revised.Digest != reply.Digest,
+        "editing a public reply requires a fresh approval");
+    Check(agent.Handle(new("approve", Id: reply.Id, Digest: reply.Digest), true).Notice.Contains("changed") &&
+        agent.Handle(new("revise-reply", "verification code 123456", revised.Id, Digest: revised.Digest), true)
+            .Approvals.Single(a => a.Id == revised.Id).Detail == replacement, "reject stale approvals and sensitive draft edits");
+    reply = revised;
     agent.Handle(new("monitor-server", "off"), true);
     Check(agent.Handle(new("approve", Id: reply.Id, Digest: reply.Digest), true).Notice.Contains("unavailable"),
         "turning off monitoring cancels pending server replies");
