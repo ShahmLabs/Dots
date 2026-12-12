@@ -522,15 +522,19 @@ sealed partial class Agent : IDisposable
             if (parent != "" && !Tools.Sensitive(parent)) memory += "\nQuoted message: " + parent;
             var snapshot = context;
             var style = ReplyStyle();
-            _ = Task.Run(() => Execute(job, memory, history, style, snapshot, work.Token));
+            var question = job.Status == "Approved" && cfg.Inference
+                ? db.Rows("kind='task' and status='Completed' and digest=$p0", "question-" + job.Id).SingleOrDefault()?.Body
+                : null;
+            _ = Task.Run(() => Execute(job, memory, history, style, question, snapshot, work.Token));
         }
     }
-    async Task Execute(Entry job, string memory, Item[] history, string style, Context snapshot, CancellationToken ct)
+    async Task Execute(Entry job, string memory, Item[] history, string style, string? question, Context snapshot, CancellationToken ct)
     {
         string answer, status = "Completed", suggestion = "";
         bool review = job.Digest == "review";
         bool watch = job.Body.StartsWith("Watch · ") && job.Digest.Length == 16;
         void Selected(string selected) { lock (sync) model = selected; }
+        void Progress(string part) { lock (sync) if (!ct.IsCancellationRequested) draft = part; }
         try
         {
             ct.ThrowIfCancellationRequested();
@@ -541,7 +545,7 @@ sealed partial class Agent : IDisposable
                     { Kind: "Check" } check => check.Content switch
                     {
                         "/outlook" => await Inbox.Outlook(ct),
-                        "/health" => Tools.Health(snapshot),
+                        "/health" => Tools.Health(snapshot, cfg),
                         "/processes" => Tools.Processes(),
                         "/windows" => Tools.Windows(),
                         "/services" => await Tools.Services(cfg, ct),
@@ -558,12 +562,17 @@ sealed partial class Agent : IDisposable
                 _ when watch => await Tools.Ask(cfg, job.Body[8..], memory, [], name, instructions, snapshot, Selected, _ => { }, ct, true),
                 _ when job.Body.StartsWith("Reminder · ") => job.Body,
                 _ => await Tools.Ask(cfg, job.Body, memory, history, name, instructions, snapshot,
-                    Selected, command => suggestion = command, ct, progress: part => { lock (sync) if (!ct.IsCancellationRequested) draft = part; }, replyStyle: style)
+                    Selected, command => suggestion = command, ct, progress: Progress, replyStyle: style)
             };
             if (answer.StartsWith("Open classic Outlook on this desktop")) status = "Unavailable";
             if (job.Status == "Approved" && (ct.IsCancellationRequested || string.IsNullOrWhiteSpace(answer) ||
                 answer.StartsWith("I couldn't find a Wikipedia article") || answer == "Invalid application name.")) status = "Failed";
             if (answer.StartsWith("AWAC unavailable") || answer.StartsWith("Inference is off")) status = "Unavailable";
+            if (question != null && status == "Completed" && !ct.IsCancellationRequested)
+            {
+                var summary = await Tools.Explain(question, answer, style, Selected, Progress, ct);
+                if (summary != "") answer = summary + "\n\n" + answer;
+            }
         }
         catch (Exception) { answer = job.Status == "Approved" ? "I couldn't confirm the external request. Check its destination before retrying." : "I couldn't complete the check. Please try again."; status = "Failed"; }
         lock (sync)
@@ -581,7 +590,13 @@ sealed partial class Agent : IDisposable
                 }
                 else db.Atomic(() =>
                 {
-                    if (suggestion != "" && !ct.IsCancellationRequested && status == "Completed") answer = Propose(suggestion);
+                    if (suggestion != "" && !ct.IsCancellationRequested && status == "Completed")
+                    {
+                        answer = Propose(suggestion);
+                        if (broker.PendingId != "" && !suggestion.Contains('\n') &&
+                            (suggestion is "/processes" or "/services" || suggestion.StartsWith("/research ")))
+                            db.Run("update entries set digest=$p1 where id=$p0", job.Id, "question-" + broker.PendingId);
+                    }
                     if (review && status == "Completed") answer = ReviewServices(answer);
                     if (watch)
                     {

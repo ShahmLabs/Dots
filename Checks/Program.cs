@@ -9,6 +9,8 @@ Check(Tools.SelectModel([models[3]]) == models[3] && Tools.SelectModel(["unknown
 var context = new Context(false, false, false, 8192, "", true, false, 5, 0);
 Check((context with { Cpu = 94, Ram = 94, Gpu = 94, Commit = 94 }).Gate(cfg) == "" &&
     new[] { context with { Cpu = 95 }, context with { Ram = 95 }, context with { Gpu = 95 }, context with { Commit = 95 } }.All(c => c.Gate(cfg) == "Resource pressure"), "95% resource boundary");
+Check(Tools.Health(context with { Ram = 74 }, cfg).StartsWith("No resource pressure") &&
+    Tools.Health(context with { Commit = 95 }, cfg).StartsWith("Resource pressure is high"), "health conclusion matches the pause threshold");
 Check((context with { Gaming = true, Cpu = 94, Ram = 94, Gpu = 94, Commit = 94 }).Gate(cfg) == "" &&
     (context with { Gaming = true, FreeMB = cfg.MinFreeMB - 1 }).Gate(cfg) == "Gaming", "games alone do not pause work, low free memory still does");
 Check(DiscordBot.Accept(1, 2, 1, 2, false) && !DiscordBot.Accept(1, 2, 3, 2, false) && !DiscordBot.Accept(1, 2, 1, 3, false) && !DiscordBot.Accept(1, 2, 1, 2, true), "Discord owner and server boundary");

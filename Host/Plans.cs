@@ -55,7 +55,12 @@ sealed partial class Agent
     {
         var item = broker.Preview(e);
         var link = db.Rows("kind='plan' and digest=$p0", e.Id).SingleOrDefault();
-        if (link == null) return item;
+        if (link == null)
+        {
+            if (cfg.Inference && db.Scalar("select id from entries where kind='task' and status='Completed' and digest=$p0", "question-" + e.Id) != "")
+                return item with { Body = item.Body + "\n\nThe local AWAC model can summarize the results for your question." };
+            return item;
+        }
         var plan = JsonSerializer.Deserialize<Plan>(link.Body)!;
         return item with { Title = $"{plan.Label} · {item.Title}", Body = item.Body + "\n\nApproves this step only." };
     }
