@@ -1,6 +1,6 @@
-# Dots 0.5.2
+# Dots 0.5.3
 
-This host update adds feedback on proactive suggestions and checks for recovery before proposing a diagnostic note. The Android app remains at 0.5.1.
+This host update adds approval-based learning from ratings and explicit reply preferences. The Android app remains at 0.5.1.
 
 ## Start
 
