@@ -11,7 +11,13 @@ static class DiscordBot
         source == AgentChannel || mentioned || replying;
 
     public static string PublicReply(ulong guild, ulong source, ulong message, string text) =>
-        source == AgentChannel ? text : $"[Original message](https://discord.com/channels/{guild}/{source}/{message})\n{text}";
+        source == AgentChannel ? text : $"Refrence: https://discord.com/channels/{guild}/{source}/{message}\n{text}";
+
+    internal static string Contextualize(string text, ulong channel)
+    {
+        if (text.Contains("<#") || text.Contains("discord.com/channels/")) return text;
+        return Regex.Replace(text, @"(?i)\b(?:this (?:channel|thread|chat)|in here)\b", $"<#{channel}>");
+    }
 
     public static bool Accept(ulong owner, ulong guild, ulong author, ulong sourceGuild, bool bot)
         => !bot && owner != 0 && guild != 0 && owner == author && guild == sourceGuild;
@@ -109,8 +115,9 @@ static class DiscordBot
                             .AddOption("message", ApplicationCommandOptionType.String, "Question", isRequired: true).Build());
                     registered = true;
                 }
-                agent.RegisterReader(ct, (command, cancel, linksOnly) => DiscordReads.Read(guild, client.CurrentUser.Id, command, cancel, linksOnly));
-                agent.ReportDiscord(ct, monitor ? "Connected · monitoring server" : "Connected");
+                agent.RegisterReader(ct, (command, cancel, linksOnly) => DiscordReads.Read(client, guild, client.CurrentUser.Id, command, cancel, linksOnly));
+                var readable = DiscordReads.Readable(guild).Length;
+                agent.ReportDiscord(ct, (monitor ? "Connected · monitoring server" : "Connected") + $" · {readable} readable channels and threads");
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
             catch (Exception) { agent.ReportDiscord(ct, "Check bot permissions"); }
@@ -156,7 +163,10 @@ static class DiscordBot
                 return Task.CompletedTask;
             }
             if (!agent.Allowed) return Task.CompletedTask;
-            string question = Regex.Replace(message.Content, mention, "").Trim();
+            string question = Contextualize(Regex.Replace(message.Content, mention, "").Trim(), room.Id);
+            if (reference != null && !replying && Regex.IsMatch(question, @"(?i)\b(this|that|summari[sz]e|explain|check|read)\b") &&
+                !question.Contains("<#") && !question.Contains("discord.com/channels/"))
+                question += $" https://discord.com/channels/{guildId}/{room.Id}/{reference.Id}";
             if (replying && question.Length is > 0 and < 900)
                 question += "\n\nMy reply refers to your message: " + reference!.Content[..Math.Min(240, reference.Content.Length)];
             _ = Dispatch(question, false, answer => Post(room.Id, message.Id, answer, ct));
@@ -177,7 +187,7 @@ static class DiscordBot
             }
             await command.DeferAsync(ephemeral: true);
             string text = command.Data.Options.FirstOrDefault(o => o.Name == "message")?.Value as string ?? "";
-            _ = Dispatch(text, true, answer => command.ModifyOriginalResponseAsync(m => { m.Content = answer; m.AllowedMentions = AllowedMentions.None; }));
+            _ = Dispatch(Contextualize(text, command.Channel.Id), true, answer => command.ModifyOriginalResponseAsync(m => { m.Content = answer; m.AllowedMentions = AllowedMentions.None; }));
         };
         async Task Dispatch(string question, bool direct, Func<string, Task> reply)
         {

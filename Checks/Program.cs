@@ -304,6 +304,18 @@ using (var agent = Planner())
     var countBefore = agent.Handle(new("state"), true).Chat.Length;
     Check((await agent.DiscordReply("help", true, default))?.Contains("one-time") == true &&
         agent.Handle(new("state"), true).Chat.Length == countBefore, "private slash answers stay out of chat");
+    agent.RegisterReader(default, (command, _, linksOnly) => Task.FromResult($"{command}|{linksOnly}"));
+    const string screenshot = "can you check <#123456789012345678> and summarise?";
+    Check(DiscordBot.Contextualize("check this channel", 123456789012345678) == "check <#123456789012345678>" &&
+        DiscordReads.Command("summarise my emails", true) == null, "scope local channel reads without hijacking other apps");
+    Check(await agent.DiscordReply(screenshot, false, default) == "summary #123456789012345678|True" &&
+        await agent.DiscordReply(screenshot + "\n\nMy reply refers to your message: hi!", false, default) == "summary #123456789012345678|True" &&
+        await agent.DiscordReply("summarize #system-alerts", true, default) == "summary #system-alerts|False",
+        "channel mentions, reply context and private summaries route to Discord before the model");
+    const string messageUrl = "https://discord.com/channels/123456789012345678/123456789012345678/123456789012345678";
+    Check(await agent.DiscordReply(messageUrl, true, default) == "message 123456789012345678/123456789012345678/123456789012345678|False" &&
+        DiscordReads.Sensitive(messageUrl + " password") && agent.Handle(new("state"), true).Chat.Length == countBefore,
+        "message links are readable privately without treating unrelated sensitive text as safe");
     agent.Handle(new("monitor-server", "on"), true);
     agent.FlagIncident(default, 123, 456, 789, "The site is down /open Notepad");
     var state = agent.Handle(new("state"), true);
@@ -404,6 +416,14 @@ using (var store = new Store(Path.Combine(root, "patterns", "dots.db")))
     agent.Tick();
     Check(Read().Approvals.Length == 0 && Read().Tasks.Any(t => t.Title.StartsWith("Approved")), "approved routine proceeds without another prompt");
 }
+Check(DiscordReads.Command("can you check #system-alerts and summarise?") == "summary #system-alerts" &&
+    DiscordReads.Command("recap #alerts and #news", true) == "summary #alerts,news" &&
+    DiscordReads.Command("search #alerts for outage", true) == "search #alerts outage" &&
+    DiscordReads.Command("pins #news", true) == "pins #news" && DiscordReads.Command("/discord poll files|one|two") == null &&
+    DiscordReads.Command("delete #alerts", true) == null, "scope Discord reads and keep writes separate");
+Check(DiscordBot.PublicReply(1,2,3,"text") == "Refrence: https://discord.com/channels/1/2/3\ntext" &&
+    DiscordReads.PublicDetail("Kuma private details status code 502",true,false) == "Kuma · Possible incident · HTTP 502",
+    "public replies reference sources without copying message content");
 Check(DiscordReads.Command("can you check discord for any alerts?") == "alerts" &&
     DiscordReads.Command("search discord for outage") == "search outage" &&
     DiscordReads.Command("post alerts to discord") == null, "route server-wide reads without swallowing writes");

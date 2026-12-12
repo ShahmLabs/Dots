@@ -108,7 +108,7 @@ sealed partial class Agent : IDisposable
         lock (sync)
         {
             if (connection.IsCancellationRequested || Refresh() != "") return null;
-            if (string.IsNullOrWhiteSpace(question) || question.Length > 1200 || Tools.Sensitive(question)) return "Please ask a short question without credentials.";
+            if (string.IsNullOrWhiteSpace(question) || question.Length > 1200 || DiscordReads.Sensitive(question)) return "Please ask a short question without credentials.";
             if (Tools.Thanks(question) is string thanks) return thanks;
             if (active != "") return "I’m busy. Please ask again shortly.";
             if (direct && question.Equals("status", StringComparison.OrdinalIgnoreCase)) return Status;
@@ -120,15 +120,10 @@ sealed partial class Agent : IDisposable
         }
         try
         {
-            if (direct)
-            {
-                var command = DiscordReads.Command(question) ?? DiscordReads.Command("/discord " + question);
-                if (command != null) return await ReadDiscord(command, ct);
-                if (question.Equals("help", StringComparison.OrdinalIgnoreCase))
-                    return "**Try these privately**\n• alerts\n• channels\n• read #channel\n• search words\n• status\n\nAsk a one-time question here. Use Dots for tasks or changes.";
-            }
-            if (!direct && DiscordReads.Command(question) is string query)
-                return await ReadDiscord(query, ct, linksOnly: true);
+            var request = question.Split("\n\nMy reply refers to your message: ", 2)[0];
+            var query = DiscordReads.Command(request, inDiscord: true);
+            if (query == "help") return DiscordReads.Help;
+            if (query != null) return await ReadDiscord(query, ct, linksOnly: !direct);
             string proposal = "";
             var answer = await Tools.Ask(cfg, question, "", [], name, "", snapshot, _ => { }, s => proposal = s, ct, discord: true, publicChat: !direct);
             lock (sync)
@@ -138,7 +133,8 @@ sealed partial class Agent : IDisposable
             }
         }
         catch (OperationCanceledException) { return connection.IsCancellationRequested ? null : "The request timed out. Please try again."; }
-        catch (HttpRequestException) { return "I couldn’t reach the local model. Please try again."; }
+        catch (Discord.Net.HttpException) { return "Discord couldn’t provide that item. Check the link and my access to that channel."; }
+        catch (HttpRequestException) { return "I couldn’t reach the service. Please try again."; }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidDataException)
         { return "I couldn’t read the model’s reply. Please try rephrasing your question."; }
         catch (Exception) { return "I couldn’t answer that right now."; }
@@ -384,7 +380,7 @@ sealed partial class Agent : IDisposable
 
     const string Help = """
         /read path   /mkdir path   /delete path
-        /discord alerts   /discord channels   /discord search words   /discord read #channel
+        /discord help   /discord alerts   /discord channels   /discord search words   /discord summary #channel
         /outlook   /outlook desktop   /whatsapp   /health   /processes   /inspect PID   /services   /windows   /focus PID
         /remember text   /note name text   /undo operation-id
         /skill name /health   /run name   /in minutes /health
@@ -393,7 +389,8 @@ sealed partial class Agent : IDisposable
         """;
     string Send(string text, string parent = "", bool approved = false)
     {
-        if (text == "" || Tools.Sensitive(text)) return "Empty or sensitive text refused. Keep secrets out of chat.";
+        if (text == "" || (DiscordReads.Command(text) != null ? DiscordReads.Sensitive(text) : Tools.Sensitive(text)))
+            return "Empty or sensitive text refused. Keep secrets out of chat.";
         var source = approved ? null : Inbox.Source(text, db, parent);
         if (!approved && text == "/outlook desktop") return Queue(text, Now, parent, "classic-outlook");
         if (!approved && (source != null ? PhonePreviews(source, text) :
