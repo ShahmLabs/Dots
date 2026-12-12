@@ -6,8 +6,8 @@ android {
         applicationId 'local.dots'
         minSdk 28
         targetSdk 35
-        versionCode 12
-        versionName '0.5.12'
+        versionCode 13
+        versionName '0.5.13'
     }
     buildTypes { debug { debuggable false } }
     compileOptions {
@@ -16,6 +16,7 @@ android {
     }
 }
 dependencies {
+    implementation 'androidx.core:core:1.13.1'
     implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
     implementation 'org.commonmark:commonmark-ext-gfm-tables:0.24.0'
     implementation 'org.commonmark:commonmark-ext-gfm-strikethrough:0.24.0'

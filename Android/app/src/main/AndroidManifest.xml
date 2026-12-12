@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
  <uses-permission android:name="android.permission.CAMERA"/>
  <uses-feature android:name="android.hardware.camera" android:required="false"/>
  <uses-permission android:name="android.permission.INTERNET"/>
@@ -16,6 +16,8 @@
    <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
   </service>
   <service android:name=".Alerts" android:exported="false" android:foregroundServiceType="remoteMessaging"/>
+  <activity android:name="com.journeyapps.barcodescanner.CaptureActivity"
+   android:screenOrientation="unspecified" tools:replace="android:screenOrientation"/>
   <activity android:name=".Main" android:exported="true" android:windowSoftInputMode="adjustResize">
    <intent-filter>
     <action android:name="android.intent.action.MAIN"/>

@@ -82,7 +82,7 @@ public class Main extends Activity {
         });
     }
     void draft(String text){
-        if(history!=null)return;
+        if(setup || history!=null)return;
         if(!tab.equals("Chat") || text.isEmpty())return;
         if(stream==null){
             stream=new ReplyBody(this,null);
@@ -143,7 +143,7 @@ public class Main extends Activity {
             return true;
         });popup.show();
     }
-    @Override public void onBackPressed(){if(!tab.equals("Chat") && link.paired())go("Chat");else super.onBackPressed();}
+    @Override public void onBackPressed(){if(setup && link.paired()){setup=false;render();}else if(!tab.equals("Chat") && link.paired())go("Chat");else super.onBackPressed();}
     EditText input;
     LinearLayout list,actions;
     ScrollView scroll;
@@ -193,9 +193,11 @@ public class Main extends Activity {
         face=new ImageView(this);face.setImageResource(R.drawable.logo);
         identity.addView(face,dp(38),dp(38));name=label("Dot",17,true);name.setPadding(dp(9),0,0,0);name.setSingleLine();name.setMaxWidth(dp(140));
         names.addView(name);status=label("Offline",12,false);status.setTextColor(0xffb2b2b2);status.setPadding(dp(9),0,0,0);names.addView(status);identity.addView(names);
-        identity.setOnClickListener(v->{if(link.paired())go(tab.equals("Chat")?"Tasks":"Chat");});
+        identity.setOnClickListener(v->{if(!setup && link.paired())go(tab.equals("Chat")?"Tasks":"Chat");});
         grow(top,identity);
-        stop=button("Stop",()->send("stop","",null));stop.setBackground(null);stop.setPadding(0,0,0,0);
+        stop=button("Stop",()->new AlertDialog.Builder(this).setTitle("Stop all work?")
+            .setMessage("This cancels active tasks, pending approvals and schedules. Resume from your desktop.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Stop all",(d,w)->send("stop","",null)).show());stop.setBackground(null);stop.setPadding(0,0,0,0);
         top.addView(stop,dp(54),dp(48));top.setPadding(0,0,0,dp(8));layout.addView(top);
         scroll=new ScrollView(this);scroll.setFillViewport(true);list=row(1);scroll.addView(list);layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         replyBar=label("",14,false);replyBar.setSingleLine();replyBar.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -205,8 +207,19 @@ public class Main extends Activity {
         try{
             link=new Link(this);
             if(link.paired()){String cache=link.read("cache");if(!cache.isEmpty())state=new JSONObject(cache);}
-            else {status.setText("Not paired");tab="Device";setup=!alerts.getBoolean("setupComplete",false);}
+            else {status.setText("Not paired");tab="Device";}
+            setup=!alerts.getBoolean("setupComplete",false);
             render();target(getIntent());
+            if(setup && !alerts.getBoolean("prompted",false)){
+                java.util.ArrayList<String> permissions=new java.util.ArrayList<>();
+                if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+                    permissions.add(android.Manifest.permission.POST_NOTIFICATIONS);
+                if(!link.paired() && getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) &&
+                    checkSelfPermission(android.Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)
+                    permissions.add(android.Manifest.permission.CAMERA);
+                alerts.edit().putBoolean("prompted",true).apply();
+                if(!permissions.isEmpty())requestPermissions(permissions.toArray(new String[0]),3);
+            }
         }catch(Exception e){status.setText("Storage unavailable");}
     }
     EditText field(String title,String value,int lines){
@@ -243,7 +256,7 @@ public class Main extends Activity {
             manager.isNotificationListenerAccessGranted(new android.content.ComponentName(this,Inbox.class)),
             ()->startActivity(new android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         Button next=button("Continue",()->{
-            alerts.edit().putBoolean("setupComplete",true).apply();setup=false;go("Device");
+            alerts.edit().putBoolean("setupComplete",true).apply();setup=false;go(link.paired()?"Chat":"Device");
         });
         next.setBackground(shape(0xff0cb2f6,24));next.setTextColor(0xff101010);
         actions.addView(next,-1,dp(48));
@@ -254,8 +267,8 @@ public class Main extends Activity {
         stream=null;list.removeAllViews();list.setGravity(Gravity.TOP);actions.removeAllViews();input.setEnabled(true);
         name.setText(state==null?"Dot":state.optString("Name","Dot"));
         actions.setBackground(null);
-        menu.setVisibility(link.paired()?View.VISIBLE:View.INVISIBLE);
-        stop.setVisibility(link.paired()?View.VISIBLE:View.INVISIBLE);
+        menu.setVisibility(!setup && link.paired()?View.VISIBLE:View.INVISIBLE);
+        stop.setVisibility(!setup && link.paired()?View.VISIBLE:View.INVISIBLE);
 
         actions.setPadding(0,0,0,0);
         if(setup){onboarding();return;}
@@ -285,6 +298,7 @@ public class Main extends Activity {
                     right.gravity=Gravity.END;list.addView(save,right);
                 }
                 section("On this device");
+                action("Permissions","›",()->{setup=true;render();scroll.scrollTo(0,0);});
                 action("Notifications","›",()->go("Notifications"));
                 action("Connected apps","›",()->go("Connected apps"));
                 section("App updates");
@@ -430,7 +444,7 @@ public class Main extends Activity {
                 runOnUiThread(()->{
                     waiting=false;if(chat)sending=false;
                     if(isDestroyed())return;
-                    if(op.equals("pair") || op.equals("state"))Updates.check(this,link,false);
+                    if(!setup && (op.equals("pair") || op.equals("state")))Updates.check(this,link,false);
                     if(next.optBoolean("Unchanged")){draft(next.optString("Draft"));return;}
                     boolean refresh=!online || op.equals("send") || !(tab.equals("Device") && op.equals("state")) && !next.toString().equals(previous);
                     if(op.equals("pair"))alerts.edit().remove("seen").apply();
