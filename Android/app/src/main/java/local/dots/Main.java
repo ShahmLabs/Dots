@@ -35,8 +35,11 @@ public class Main extends Activity {
         }else{face.setAlpha(.55f);return;}
         motion.setRepeatCount(-1);motion.setRepeatMode(2);motion.start();
     }
-    void messageMenu(JSONObject item,View anchor){
-        android.widget.PopupWindow pop=new android.widget.PopupWindow(this);
+    void messageMenu(JSONObject item){
+        Dialog pop=new Dialog(this);
+        pop.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        pop.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        pop.setCanceledOnTouchOutside(true);
         LinearLayout panel=row(1),emojis=row(0);
         panel.setBackground(shape(0xff303030,18));panel.setPadding(dp(6),dp(6),dp(6),dp(6));
         for(String icon:new String[]{"❤️","👍","👎","😂","👀","🔥"}){
@@ -45,17 +48,23 @@ public class Main extends Activity {
             if(icon.equals(item.optString("Reaction")))t.setBackground(shape(0xff115d82,22));
             t.setOnClickListener(v->{pop.dismiss();if(online)send("react",icon,item);});emojis.addView(t);
         }
-        panel.addView(emojis);
+        HorizontalScrollView strip=new HorizontalScrollView(this);
+        strip.addView(emojis);
+        panel.addView(strip);
         TextView reply=label("↩   Reply",15,false);
         reply.setOnClickListener(v->{
             pop.dismiss();replying=item;replyBar.setText("×    ↩  "+item.optString("Preview",item.optString("Body")));replyBar.setVisibility(View.VISIBLE);input.requestFocus();
         });
-        if(online)panel.addView(reply);
+        reply.setMinHeight(dp(48));reply.setGravity(Gravity.CENTER_VERTICAL);
+        if(online)panel.addView(reply,-1,-2);
         TextView copy=label("⧉   Copy",15,false);
         copy.setOnClickListener(v->{pop.dismiss();getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("Dots",item.optString("Body")));});
-        panel.addView(copy);
-        pop.setContentView(panel);pop.setWidth(-2);pop.setHeight(-2);pop.setFocusable(true);pop.setOutsideTouchable(true);pop.setElevation(dp(6));
-        pop.showAsDropDown(anchor);
+        copy.setMinHeight(dp(48));copy.setGravity(Gravity.CENTER_VERTICAL);
+        panel.addView(copy,-1,-2);
+        ScrollView menu=new ScrollView(this);
+        menu.addView(panel);
+        pop.setContentView(menu);
+        pop.show();
     }
     void resetReply(){replying=null;replyBar.setVisibility(View.GONE);}
     final java.util.ArrayList<String> cursors=new java.util.ArrayList<>();
@@ -114,7 +123,7 @@ public class Main extends Activity {
             TextView time=label(item.optString("Stamp"),12,false);time.setGravity(Gravity.CENTER);time.setTextColor(0xffaaaaaa);list.addView(time);
         }
         String quote=item.optString("Quote");
-        ReplyBody v=new ReplyBody(this,item.optString("Id").equals("sending")?null:view->{messageMenu(item,view);return true;});
+        ReplyBody v=new ReplyBody(this,item.optString("Id").equals("sending")?null:view->{messageMenu(item);return true;});
         v.show(item.optString("Body"),mine,quote,item.optString("Digest").equals("inbox"));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);
         p.gravity=mine?Gravity.END:Gravity.START;
@@ -524,6 +533,13 @@ public class Main extends Activity {
             android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         toggle("WhatsApp","WhatsApp",false).setEnabled(granted);
         toggle("Outlook","Outlook",false).setEnabled(granted);
+        if(granted){
+            list.addView(label(Inbox.connected?"Listening for new previews":"Waiting for Android to connect",14,false));
+            for(String app:new String[]{"WhatsApp","Outlook"}){
+                if(alerts.getBoolean(app,false) && alerts.getBoolean(app+"Failed",false))
+                    list.addView(label(app+" · Last preview didn’t reach the desktop",14,false));
+            }
+        }
         section("Share manually");
         list.addView(label("Share text to Dots to review it before sending. No notification access needed.",14,false));
     }
