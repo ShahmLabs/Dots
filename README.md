@@ -1,4 +1,4 @@
-# Dots 0.5.8
+# Dots 0.5.13
 
 Dots streams replies, reviews changes as a plan, searches Discord across channels and supports QR pairing.
 
@@ -12,7 +12,7 @@ For a standalone chat request about running processes, homelab services or Wikip
 
 ## Windows startup
 
-Run `.\Install-Startup.ps1` in the extracted release, or `.\Install-Startup.ps1 -AppDirectory .\dist\Dots-0.5.8` from the checkout. Run it again after moving or upgrading. Task Scheduler starts the two executables directly at sign-in under your account. Dots Backend restarts an exited host on the next one-minute check. Dots Client opens in the tray and respects Exit client. Disable either task in Task Scheduler to stop its automatic startup. Pausing or stopping work in Dots still takes priority.
+Run `.\Install-Startup.ps1` in the extracted release, or `.\Install-Startup.ps1 -AppDirectory .\dist\Dots-0.5.13` from the checkout. Run it again after moving or upgrading. Task Scheduler starts the two executables directly at sign-in under your account. Dots Backend restarts an exited host on the next one-minute check. Dots Client opens in the tray and respects Exit client. Disable either task in Task Scheduler to stop its automatic startup. Pausing or stopping work in Dots still takes priority.
 
 ## Plans and observation
 
@@ -42,7 +42,7 @@ On Android, open Settings → Connected apps → Notification access. Android gr
 
 On Windows, choose **+ → Recent Outlook mail** or ask about email. Dots reads up to five recent inbox senders and subjects from running classic Outlook, without reading bodies or changing read status. For new Outlook, pair an Android device with Outlook notifications enabled.
 
-In **Settings → Discord**, Watch for server problems needs Message Content Intent enabled on your Discord application. It checks new messages and embed text in accessible channels of the configured server using local English and Arabic incident patterns. It skips likely secrets and recoveries, limits alerts to one every two minutes and does not backfill history. It stores the message link, a hash and a proposed reply. Review the linked message before approving. Choose Edit on Android or Edit reply on Windows to revise a Discord draft. Saving keeps the original expiration and requires fresh approval before posting. On approval, Dots checks the original again and replies there with mentions disabled. Turning monitoring off cancels its pending replies. Ordinary messages cannot issue commands.
+In **Settings → Discord**, Watch for server problems needs Message Content Intent enabled on your Discord application. It checks new messages and embed text in accessible channels of the configured server using local English and Arabic incident patterns. It skips likely secrets and recoveries, limits alerts to one every two minutes and does not backfill history. It stores the message link, a hash and a proposed reply. Review the linked message before approving. Choose Edit on Android or Edit reply on Windows to revise a Discord draft. Saving keeps the original expiration and requires fresh approval before posting. On approval, Dots checks the original again and posts in #agent with a message link and mentions disabled. Turning monitoring off cancels its pending replies. Ordinary messages cannot issue commands.
 
 ## Configuration and devices
 
@@ -62,15 +62,19 @@ The host calls the local AWAC HTTPS gateway at ollama.lab.home.arpa and uses the
 
 This is an independent local preview inspired by [ChatGPT Dots](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot). It supports local chat, bounded recurring checks and reminders, notes, editable memory, local Windows dictation and speech playback, process inspection, switching to an existing window and an approval queue. A window switch can be blocked by Windows focus restrictions. Desktop control does not include arbitrary scripts or general GUI automation. Skills are aliases for predefined reads. There is no hosted browser, unrestricted self-modification or continuous recording. Public search sends the requested topic to English Wikipedia and returns excerpts with source links. Never enter credentials in chat. Sensitive text filtering is heuristic. Chat, task and memory bodies use Windows data protection. Notes, exports and metadata are not encrypted by Dots. Use a private folder.
 
-For Discord, install your own bot with bot and applications.commands scopes in your server. Grant View Channel, Send Messages, Read Message History and any needed reaction and poll permissions. Use the gateway without an interactions endpoint. On the desktop, open **Settings → Discord**. Enter the default channel ID or link. Leave the user ID blank for the personal bot owner, or enter your own numeric ID for a team bot. Paste the bot token only in the masked field. Connect registers the server command and starts listening. Disconnect removes the local binding and stops listening. The Discord installation and server command remain on Discord. Paired devices cannot change this connection.
+For Discord, install your own bot with bot and applications.commands scopes in your server. Grant View Channel and Read Message History for channels to monitor. Grant Send Messages and any needed reaction and poll permissions only in #agent. Use the gateway without an interactions endpoint. On the desktop, open **Settings → Discord**. Enter the #agent channel ID or link. Leave the user ID blank for the personal bot owner, or enter your own numeric ID for a team bot. Paste the bot token only in the masked field. Connect registers the server command and starts listening. Disconnect removes the local binding and stops listening. The Discord installation and server command remain on Discord. Paired devices cannot change this connection.
 
-For command-line setup, run `./Connect-Discord.ps1 -Channel CHANNEL_ID -Server SERVER_ID -Owner USER_ID -DataDirectory D:\Dots\Data` in PowerShell, enter the token only at the masked prompt and restart the host. Only the configured owner can ask questions in any accessible channel or thread on that server. Replies stay where the owner asked. The default channel is the destination for approved actions from the app. @mentions receive public replies without local context. Use `/dots message:status` for status. Private slash questions can propose checks and plans. Review these and see their results in the paired Dots clients. Recent messages, posts, reactions and polls are available through the app with review for changes.
+For command-line setup, run `./Connect-Discord.ps1 -Channel CHANNEL_ID -Server SERVER_ID -Owner USER_ID -DataDirectory D:\Dots\Data` in PowerShell, enter the token only at the masked prompt and restart the host. Only the configured owner can ask questions. Use #agent (123456789012345678), reply to Dots, or mention it in an accessible server channel. Enable Message Content Intent even when incident monitoring is off. Public responses go only to #agent, linking the original message when it came from another channel. `/dots` answers one private question without creating a task or adding it to Dots chat. Recent messages, posts, reactions and polls are available through the app with review for changes.
 
 Run Windhawk.ps1 only to generate a review copy of your local Dynamic Island fork. It can show state in Homelab and open Dots with Shift + double-click. It never installs the copy.
 
 ## Recovery and build
 
 Use Settings → Connected devices → Back up local data for a same-user database snapshot. Copy Notes and Skills separately. Stop the host before changing versions or restoring files. Pause work, exit the client and stop Dots.Host in Task Manager. Keep the old Data folder intact. Create a new Data folder and copy a backup into it as dots.db, plus the desired settings, Notes and Skills. Backups cancel queued work and invalidate device pairings and pending approvals. Pair again. To roll back, stop the new version and use the earlier binaries with the preserved profile. Never merge database sidecar files across versions.
+
+## Windows updates
+
+The Windows client checks hourly while in the tray with no draft. Settings also offers a manual check. The app verifies each executable against the public key embedded in the client. Build.ps1 signs updates with the current Windows account’s local Dots.Update.RSA3072 signing key. Keep that key on the publishing PC. The previous executable remains beside the installed app for recovery.
 
 ## Android updates
 
