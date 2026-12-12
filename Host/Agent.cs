@@ -13,6 +13,9 @@ sealed partial class Agent : IDisposable
     readonly string session = Random(6);
     string draft = "";
     long cooldown;
+    (string Device, string Status, long Time) phone;
+    string LatestPreview(string source) => Inbox.Latest(db, source,
+        phone.Time > Now - 300 && db.Find(phone.Device) is { Kind: "device" } ? phone.Status : "");
     long expires, nextHealth, nextSample, nextClean, nextReview;
     CancellationTokenSource? work;
     bool stopped, paused;
@@ -194,6 +197,8 @@ sealed partial class Agent : IDisposable
                     db.Add("device", "Paired", q.Id, id: Hash(secret));
                 }
                 else if (db.Find(Hash(q.Token)) is not { Kind: "device" }) throw new UnauthorizedAccessException();
+                else if (q.Op is "state" or "send" && System.Text.RegularExpressions.Regex.IsMatch(q.Digest, @"^previews:(on|waiting):[W-][O-]$"))
+                    phone = (Hash(q.Token), q.Digest, Now);
             }
             if (local && q.Op == "is-host")
                 return new(Status, [], [], [], [], [], Unchanged: q.Id.Length == 64 && Endpoint.EndsWith(" " + q.Id, StringComparison.Ordinal));
@@ -384,15 +389,17 @@ sealed partial class Agent : IDisposable
     {
         if (text == "" || Tools.Sensitive(text)) return "Empty or sensitive text refused. Keep secrets out of chat.";
         var source = approved ? null : Inbox.Source(text, db, parent);
-        if (source == "Outlook") return Queue(text, Now, parent, "read-Outlook");
-        if (!approved && (source == "WhatsApp" ? Inbox.Latest(db, source) : Tools.Thanks(text)) is string reply)
+        if (source is "Outlook" or "Both") return Queue(text, Now, parent, "read-" + source);
+        if (!approved && (source == "WhatsApp" ? LatestPreview(source) :
+            Inbox.Retry(text) ? "What should I check again?" : Tools.Thanks(text)) is string reply)
         {
             db.Atomic(() =>
             {
                 var id = db.Add("task", "Investigating", text, digest: source == null ? "" : "read-WhatsApp");
                 db.RecordMessage(id, text, parent);
                 db.Move(db.Find(id)!, "Completed");
-                db.Add("chat", name, reply, digest: source == null ? "answer" : "inbox");
+                db.Add("chat", name, reply, digest: source == null ? "answer" : "inbox",
+                    id: source == null ? null : "read-" + source + "-" + id);
             });
             return "";
         }
@@ -566,26 +573,29 @@ sealed partial class Agent : IDisposable
             string memory = db.Recall(job.Body);
             var history = db.Rows("kind='chat' and digest not in ('ack','inbox','review','discord') order by rowid desc limit 9").Skip(1)
                 .Where(i => !Tools.Sensitive(i.Body)).Reverse().Select(i => i.Display()).ToArray();
-            if (parent != "" && !Tools.Sensitive(parent)) memory += "\nQuoted message: " + parent;
+            if (Tools.Sensitive(parent)) parent = "";
             var snapshot = context;
             var style = ReplyStyle();
             var question = job.Status == "Approved" && cfg.Inference
                 ? db.Rows("kind='task' and status='Completed' and digest=$p0", "question-" + job.Id).SingleOrDefault()?.Body
                 : null;
-            _ = Task.Run(() => Execute(job, memory, history, style, question, snapshot, work.Token));
+            _ = Task.Run(() => Execute(job, memory, history, style, question, snapshot, parent, work.Token));
         }
     }
-    async Task Execute(Entry job, string memory, Item[] history, string style, string? question, Context snapshot, CancellationToken ct)
+    async Task Execute(Entry job, string memory, Item[] history, string style, string? question, Context snapshot, string parent, CancellationToken ct)
     {
         string answer, status = "Completed", suggestion = "";
         bool discordRead = DiscordReads.Command(job.Body) != null || job.Status == "Approved" &&
             Change.Parse(job) is { Kind: "Discord" } actionRead && DiscordReads.Command("/discord " + actionRead.Content) != null;
-        bool outlook = job.Digest == "read-Outlook" || job.Status == "Approved" && Change.Parse(job) is { Kind: "Check", Content: "/outlook" };
+        bool outlook = job.Digest is "read-Outlook" or "read-Both" || job.Status == "Approved" && Change.Parse(job) is { Kind: "Check", Content: "/outlook" };
         async Task<string> ReadMail()
         {
             var result = await Inbox.Outlook(ct);
-            if (result != null) return result;
-            lock (sync) return "I couldn’t reach classic Outlook. " + Inbox.Latest(db, "Outlook");
+            lock (sync)
+            {
+                result ??= "I couldn’t reach classic Outlook. " + LatestPreview("Outlook");
+                return job.Digest == "read-Both" ? LatestPreview("WhatsApp") + "\n\n" + result : result;
+            }
         }
         bool review = job.Digest == "review";
         bool watch = job.Body.StartsWith("Watch · ") && job.Digest.Length == 16;
@@ -620,7 +630,7 @@ sealed partial class Agent : IDisposable
                 _ when watch => await Tools.Ask(cfg, job.Body[8..], memory, [], name, instructions, snapshot, Selected, _ => { }, ct, true),
                 _ when job.Body.StartsWith("Reminder · ") => job.Body,
                 _ => await Tools.Ask(cfg, job.Body, memory, history, name, instructions, snapshot,
-                    Selected, command => suggestion = command, ct, progress: Progress, replyStyle: style)
+                    Selected, command => suggestion = command, ct, progress: Progress, replyStyle: style, quotedMessage: parent)
             };
             if (suggestion.StartsWith("/discord ") && DiscordReads.Command(suggestion) is string discordQuery)
             {
@@ -636,6 +646,11 @@ sealed partial class Agent : IDisposable
                 var summary = await Tools.Explain(question, answer, style, Selected, Progress, ct);
                 if (summary != "") answer = summary + "\n\n" + answer;
             }
+        }
+        catch (Exception ex) when (parent != "" && job.Status != "Approved" && ex is System.Text.Json.JsonException or InvalidDataException)
+        {
+            answer = "I couldn’t interpret the response to your reply. What would you like me to do with that message?";
+            status = "Failed";
         }
         catch (Exception) { answer = job.Status == "Approved" ? "I couldn't confirm the external request. Check its destination before retrying." : "I couldn't complete the check. Please try again."; status = "Failed"; }
         lock (sync)
@@ -684,7 +699,8 @@ sealed partial class Agent : IDisposable
                         suggestion != "" && (answer.StartsWith("Review") || answer.StartsWith("**Here’s my plan")) ? "review" : review || watch ? "alert" :
                         job.Body.StartsWith("Reminder · ") ? "reminder" :
                         status == "Completed" && job.Status != "Approved" && suggestion == "" ? "answer" : "",
-                        id: review && answer.StartsWith("I found a change") ? "tip-homelab-" + job.Id : null);
+                        id: outlook ? (job.Digest == "read-Both" ? "read-Both-" : "read-Outlook-") + job.Id :
+                            review && answer.StartsWith("I found a change") ? "tip-homelab-" + job.Id : null);
                     if (job.Status == "Approved")
                     {
                         if (db.Scalar("select id from entries where kind='plan' and digest=$p0", job.Id) != "") FollowUp(job.Id, answer);

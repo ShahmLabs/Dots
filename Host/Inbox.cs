@@ -13,22 +13,36 @@ static class Inbox
             return null;
         if (Regex.IsMatch(text, @"(?i)\b(check|read|show|fetch|get)\s+(?:(?:me|my|the|for|any|new|latest|last|recent|unread)\s+)*(?:whats\s*app|outlook|e-?mails?|mail|inbox|messages?)\b(?!\.\w)|\b(any|new|latest|last|recent|unread)\s+(?:(?:whats\s*app|outlook)\s+)?(?:messages?|e-?mails?|mail|previews?)\b"))
         {
-            if (Regex.IsMatch(text, @"(?i)\bwhats\s*app\b")) return "WhatsApp";
-            if (Regex.IsMatch(text, @"(?i)\b(outlook|e-?mails?|mail|inbox)\b")) return "Outlook";
+            bool whatsapp = Regex.IsMatch(text, @"(?i)\bwhats\s*app\b");
+            bool mail = Regex.IsMatch(text, @"(?i)\b(outlook|e-?mails?|mail|inbox)\b");
+            if (whatsapp && mail) return "Both";
+            if (whatsapp) return "WhatsApp";
+            if (mail) return "Outlook";
         }
-        if (!Regex.IsMatch(text, @"(?i)^(?:(?:what was|what is|what's|show me|read|and) )?(?:the |my )?(?:last|latest|most recent) (?:message|one|preview)[?.! ]*$"))
+        if (!Retry(text) && !Regex.IsMatch(text, @"(?i)^(?:(?:what was|what is|what's|show me|read|and) )?(?:the |my )?(?:last|latest|most recent) (?:message|one|preview)[?.! ]*$"))
             return null;
-        if (parent != "" && db.Find(parent) is { Digest: "inbox", Status: "WhatsApp" or "Outlook" } preview)
-            return preview.Status;
-        return db.Scalar("select digest from entries where id=(select job from messages where ($p0='' or id=$p0) order by rowid desc limit 1) and created>=$p1", parent, Store.Now - 900)
-            switch { "read-WhatsApp" => "WhatsApp", "read-Outlook" => "Outlook", _ => null };
+        if (parent != "" && db.Find(parent) is { Digest: "inbox" } preview)
+        {
+            if (preview.Status is "WhatsApp" or "Outlook") return preview.Status;
+            if (parent.StartsWith("read-")) return parent.Split('-')[1];
+        }
+        return db.Scalar("select digest from entries where id=(select job from messages where job is not null and ($p0='' or id=$p0) order by rowid desc limit 1) and created>=$p1", parent, Store.Now - 900)
+            switch { "read-WhatsApp" => "WhatsApp", "read-Outlook" => "Outlook", "read-Both" => "Both", _ => null };
     }
 
-    public static string Latest(Store db, string source)
+    public static bool Retry(string text) => Regex.IsMatch(text, @"(?i)^(?:please )?(?:retry|try again|check again)(?: please)?[?.! ]*$");
+
+    public static string Latest(Store db, string source, string phone)
     {
         var preview = db.Rows("kind='chat' and digest='inbox' and id like 'inbox-%' and status=$p0 order by rowid desc limit 1", source).FirstOrDefault();
         if (preview == null)
-            return $"I haven’t received any {source} previews. On your paired phone, open Dots → Settings → Connected apps, allow notification access and enable {source}. I can only see new previews.";
+        {
+            if (phone == "") return $"I haven’t received any {source} previews. I can’t confirm the phone’s current settings.";
+            if (!phone.EndsWith(source == "WhatsApp" ? "W-" : "-O") && !phone.EndsWith("WO"))
+                return $"{source} previews are off in Connected apps.";
+            if (phone.StartsWith("previews:waiting:")) return $"{source} previews are enabled, but Android’s notification listener isn’t connected.";
+            return $"{source} previews are on. I haven’t received any yet.";
+        }
         var received = DateTimeOffset.FromUnixTimeSeconds(preview.Created).ToLocalTime();
         return $"Latest {source} preview · received {received:MMM d, HH:mm}\n{preview.Body[(source.Length + 3)..]}";
     }

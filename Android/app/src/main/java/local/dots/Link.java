@@ -19,7 +19,9 @@ import org.json.JSONObject;
 final class Link {
     private final SharedPreferences prefs;
     private final Key key;
+    private final SharedPreferences alerts;
     Link(Context context) throws Exception {
+        alerts=Alerts.prefs(context);
         prefs=context.getSharedPreferences("dots",0);
         KeyStore store=KeyStore.getInstance("AndroidKeyStore");
         store.load(null);
@@ -56,6 +58,7 @@ final class Link {
     }
     JSONObject call(String op,String text,String id,String digest,Runnable written,File apk) throws Exception {
         boolean pair=op.equals("pair");
+        if(op.equals("state") || op.equals("send"))digest=Inbox.status(alerts);
         String[] v=(pair?text:read("pair")).trim().split("\\s+");
         if(v.length!=3 || !v[0].matches("[0-9.]+") || !v[1].matches("[0-9A-F]{64}")) throw new IOException();
         SSLContext tls=SSLContext.getInstance("TLS");

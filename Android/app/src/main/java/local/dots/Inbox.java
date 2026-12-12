@@ -15,6 +15,18 @@ public final class Inbox extends NotificationListenerService {
     private static final Pattern privateText=Pattern.compile(
         "(?iu)\\b(otp|passcode|password|verification|authenticator|security code|sign.in code|one.time|2fa|token|رمز|كود)\\b|\\b\\p{Nd}{4,8}\\b");
     private SharedPreferences prefs;
+    static volatile boolean connected;
+    @Override public void onListenerConnected(){connected=true;}
+    @Override public void onListenerDisconnected(){
+        connected=false;
+        android.content.ComponentName listener=new android.content.ComponentName(this,Inbox.class);
+        if(getSystemService(android.app.NotificationManager.class).isNotificationListenerAccessGranted(listener))
+            requestRebind(listener);
+    }
+    static String status(SharedPreferences prefs){
+        return "previews:"+(connected?"on":"waiting")+":"+
+            (prefs.getBoolean("WhatsApp",false)?"W":"-")+(prefs.getBoolean("Outlook",false)?"O":"-");
+    }
     public void onCreate(){
         super.onCreate();
         prefs=Alerts.prefs(this);
@@ -38,9 +50,11 @@ public final class Inbox extends NotificationListenerService {
             if(!prefs.getBoolean(app,false))return;
             try{
                 Link link=new Link(this);
-                if(link.paired())link.call("inbox",preview.substring(0,Math.min(480,preview.length())),app,"",null);
-            }catch(Exception ignored){}
+                if(!link.paired())return;
+                boolean delivered=link.call("inbox",preview.substring(0,Math.min(480,preview.length())),app,"",null).optBoolean("Unchanged");
+                prefs.edit().putBoolean(app+"Failed",!delivered).apply();
+            }catch(Exception e){prefs.edit().putBoolean(app+"Failed",true).apply();}
         });
     }
-    @Override public void onDestroy(){worker.shutdownNow();super.onDestroy();}
+    @Override public void onDestroy(){connected=false;worker.shutdownNow();super.onDestroy();}
 }

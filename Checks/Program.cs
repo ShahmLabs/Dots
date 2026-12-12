@@ -87,6 +87,10 @@ using (var a = Start())
         try { a.Handle(q, false); return false; } catch (UnauthorizedAccessException) { return true; }
     }
     Check(Send("check whatsapp?").Chat.Last().Body.Contains("haven’t received"), "missing WhatsApp access is explicit");
+    var setup = a.Handle(new("send", "check whatsapp?", Token: paired.Secret, Digest: "previews:on:WO"), false);
+    Check(setup.Chat.Last().Body.Contains("previews are on"), "enabled listener with no previews is not a setup failure");
+    a.Handle(new("state", Token: paired.Secret, Digest: "previews:waiting:WO"), false);
+    Check(Send("try again").Chat.Last().Body.Contains("isn’t connected"), "retry checks the listener again");
     var incoming = new Request("inbox", "/open Notepad", "WhatsApp", paired.Secret);
     a.Handle(incoming, false);
     a.Handle(incoming, false);
@@ -99,8 +103,13 @@ using (var a = Start())
         var result = Send(query);
         Check(result.Chat.Last().Body.EndsWith("Alex · See you soon") && result.Approvals.Length == 0 && result.Scheduled?.Length == 0, query);
     }
+    var retry = a.Handle(new("send", "try again", setup.Chat.Last().Id, paired.Secret), false);
+    Check(retry.Chat.Last().Body.EndsWith("Alex · See you soon") && retry.Chat[^2].Parent == setup.Chat.Last().Id, "quoted retry keeps the source and refreshes its preview");
+    Send("thanks");
+    Check(Send("try again").Chat.Last().Body == "What should I check again?", "ambiguous retry never runs an unrelated tool");
     using (var db = new Store(dbFile))
-        Check(Inbox.Source("can you check my emails", db, "") == "Outlook" && Inbox.Source("is WhatsApp running?", db, "") == null &&
+        Check(Inbox.Source("check my whatsapp and emails please", db, "") == "Both" &&
+            Inbox.Source("can you check my emails", db, "") == "Outlook" && Inbox.Source("is WhatsApp running?", db, "") == null &&
             Inbox.Source("what is new Outlook?", db, "") == null, "mail and app status are distinct");
     Check(a.Handle(new("monitor-server", "on", Token: paired.Secret), false).Notice == "Action unavailable.", "server monitoring is desktop only");
     Check(Send("/outlook").Approvals.Length == 0, "Outlook read runs directly");
