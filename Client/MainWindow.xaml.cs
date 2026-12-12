@@ -90,6 +90,7 @@ public partial class MainWindow : Window
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Open(); };
         tray.BalloonTipClicked += (_, _) => { Open(); NavigateTo(alertPage); };
         Closing += (_, e) => { if (!exiting) { e.Cancel = true; Hide(); } else tray.Dispose(); };
+        qrLifetime.Tick += (_, _) => ClearPairing();
         reveal.Tick += (_, _) => AdvanceDraft();
         timer.Tick += async (_, _) => { if (serial.CurrentCount > 0) await Call(new("state")); };
         Loaded += async (_, _) =>
@@ -271,7 +272,8 @@ public partial class MainWindow : Window
                 _ => 4
             });
             if (q.Op != "state") Notice.Text = s.Notice;
-            if (q.Op == "code") Pairing.Text = s.Secret;
+            if (q.Op == "code") ShowPairing(s.Secret);
+            else if (last != null && s.Devices.Length > last.Devices.Length) ClearPairing();
             if (q.Op == "pair") Pairing.Clear();
             NothingPending.Visibility = s.Approvals.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             Pending.Visibility = s.Approvals.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -357,8 +359,37 @@ public partial class MainWindow : Window
     async void StopClick(object sender, RoutedEventArgs e) => await Call(new(Stop.ToolTip.ToString() == "Resume" ? "resume" : "stop"));
     async void PauseClick(object sender, RoutedEventArgs e) => await Call(new(last?.Status == "Paused" ? "resume" : "pause"));
     void Navigate(object sender, RoutedEventArgs e) => NavigateTo(int.Parse((string)((Button)sender).Tag));
+    readonly DispatcherTimer qrLifetime = new() { Interval = TimeSpan.FromMinutes(2) };
+    void ClearPairing()
+    {
+        qrLifetime.Stop();
+        if (QrPanel.Visibility == Visibility.Visible) Pairing.Clear();
+        PairQr.Source = null;
+        QrPanel.Visibility = Visibility.Collapsed;
+    }
+    void ShowPairing(string details)
+    {
+        ClearPairing();
+        if (details == "") return;
+        using var qr = QRCoder.QRCodeGenerator.GenerateQrCode("dots:1 " + details, QRCoder.QRCodeGenerator.ECCLevel.M);
+        using var image = new QRCoder.PngByteQRCode(qr);
+        using var bytes = new MemoryStream(image.GetGraphic(6));
+        var bitmap = new System.Windows.Media.Imaging.BitmapImage();
+        bitmap.BeginInit();
+        bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+        bitmap.StreamSource = bytes;
+        bitmap.EndInit();
+        PairQr.Source = bitmap;
+        Pairing.Text = details;
+        QrHint.Text = details.StartsWith("127.") ? "Emulator only · expires in 2 minutes" :
+            "On your phone, connect to Tailscale and scan in Dots. This code works once for 2 minutes.";
+        QrPanel.Visibility = Visibility.Visible;
+        qrLifetime.Start();
+    }
+
     void NavigateTo(int i)
     {
+        if (i != 8) ClearPairing();
         if (i != 7) BotToken.Clear();
         BackButton.Tag = i is 7 or 8 || i == 6 && Tabs.SelectedIndex == 4 ? "4" : "0";
         BackButton.Visibility = i == 0 ? Visibility.Collapsed : Visibility.Visible;

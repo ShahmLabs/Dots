@@ -139,6 +139,17 @@ public class Main extends Activity {
         b.setMinWidth(0);b.setMinimumWidth(0);b.setStateListAnimator(null);b.setElevation(0);b.setTextColor(0xffeeeeee);b.setBackground(shape(0xff303030,20));b.setPadding(dp(13),0,dp(13),0);b.setMinHeight(dp(40));b.setMinimumHeight(dp(40));b.setOnClickListener(v->task.run());return b;
     }
     void grow(LinearLayout parent,View child){parent.addView(child,new LinearLayout.LayoutParams(0,-2,1));}
+    @Override protected void onActivityResult(int request,int result,android.content.Intent intent){
+        super.onActivityResult(request,result,intent);
+        var scan=com.google.zxing.integration.android.IntentIntegrator.parseActivityResult(request,result,intent);
+        if(scan==null || scan.getContents()==null || link==null || link.paired())return;
+        String code=scan.getContents();
+        if(!code.matches("dots:1 (?:127\\.0\\.0\\.1|100\\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]{1,3}\\.[0-9]{1,3}) [0-9A-F]{64} [0-9A-F]{16}")){
+            Toast.makeText(this,"Scan the pairing code from Dots on your PC.",Toast.LENGTH_LONG).show();
+            return;
+        }
+        send("pair",code.substring(7),null);
+    }
     public void onCreate(Bundle saved){
         super.onCreate(saved);
         alerts=Alerts.prefs(this);Alerts.channels(this);
@@ -223,7 +234,11 @@ public class Main extends Activity {
                 }).show());
                 list.addView(forget);
             }else{
-                list.addView(label("On the desktop, open Settings → Connected devices → Get code. Paste the full line below.",15,false));
+                list.addView(label("On your PC, open Settings → Connected devices → Get code.",15,false));
+                list.addView(button("Scan QR code",()->new com.google.zxing.integration.android.IntentIntegrator(this)
+                    .setDesiredBarcodeFormats(com.google.zxing.integration.android.IntentIntegrator.QR_CODE)
+                    .setPrompt("Scan the code on your PC").setBeepEnabled(false).setOrientationLocked(false).initiateScan()),-1,-2);
+                list.addView(label("Or paste the full pairing details below.",14,false));
                 input.setHint("Address, fingerprint and code");grow(actions,input);
                 actions.addView(button("Pair",()->send("pair",input.getText().toString(),null)));
             }

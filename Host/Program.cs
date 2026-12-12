@@ -20,7 +20,7 @@ var ct = exit.Token;
 agent.StartDiscord();
 using var disconnect = ct.Register(agent.StopDiscord);
 var capacity = new SemaphoreSlim(8);
-TcpListener? listener = null;
+IPAddress? remoteAddress = null;
 X509Certificate2? cert = null;
 if (cfg.Listen != "")
 {
@@ -29,20 +29,24 @@ if (cfg.Listen != "")
     if (a.Length != 4 || !(a[0] == 100 && a[1] is >= 64 and <= 127 || IPAddress.IsLoopback(ip)))
         throw new InvalidDataException("Listen must be a Tailscale IPv4 address or loopback.");
     cert = Certificate(Path.Combine(root, "server.key"));
-    listener = new(ip, 47821);
-    listener.Start(8);
+    remoteAddress = ip;
     agent.Endpoint = ip + " " + cert.GetCertHashString(HashAlgorithmName.SHA256);
 }
 
 try
 {
-    var workers = new[] { Local(), Remote(), Loop() };
+    var workers = new List<Task> { Local(), Loop() };
+    if (remoteAddress != null)
+    {
+        workers.Add(Remote(IPAddress.Loopback));
+        if (!remoteAddress.Equals(IPAddress.Loopback)) workers.Add(Remote(remoteAddress));
+    }
     var ended = await Task.WhenAny(workers);
     exit.Cancel();
     await ended;
 }
 catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-finally { listener?.Stop(); }
+finally { cert?.Dispose(); }
 
 async Task Loop()
 {
@@ -64,9 +68,18 @@ async Task Local()
         _ = Serve(pipe, true).ContinueWith(_ => localSlots.Release(), TaskScheduler.Default);
     }
 }
-async Task Remote()
+async Task Remote(IPAddress address)
 {
-    if (listener == null) { await Task.Delay(Timeout.Infinite, ct); return; }
+    using var listener = new TcpListener(address, 47821);
+    while (true)
+    {
+        try { listener.Start(8); break; }
+        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressNotAvailable)
+        {
+            // The Tailscale adapter can come up after Windows signs in.
+            await Task.Delay(5000, ct);
+        }
+    }
     var times = new Queue<long>();
     while (!ct.IsCancellationRequested)
     {
