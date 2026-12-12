@@ -19,6 +19,7 @@ public partial class MainWindow : Window
 {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SetProp(IntPtr hwnd, string key, IntPtr value);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int RegisterWindowMessage(string name);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
     SpeechRecognitionEngine? recognizer;
     SpeechSynthesizer? reader;
     readonly Connection link = new();
@@ -35,6 +36,8 @@ public partial class MainWindow : Window
         Directory.CreateDirectory(data);
         SourceInitialized += (_, _) =>
         {
+            int dark = 1;
+            DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 20, ref dark, 4);
             int show = RegisterWindowMessage("Dots.Show.v1");
             HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(
                 (IntPtr h, int message, IntPtr w, IntPtr l, ref bool handled) =>
@@ -68,7 +71,8 @@ public partial class MainWindow : Window
         var selected = list.SelectedItem as Item;
         list.ItemsSource = items;
         if (selected != null) list.SelectedItem = items.FirstOrDefault(i => i.Id == selected.Id && i.Digest == selected.Digest);
-        if (list.Name == "Chat" && items.Length > 0) list.ScrollIntoView(items.Last());
+        if (list.Name == "Chat" && items.Length > 0)
+            list.Dispatcher.InvokeAsync(() => list.ScrollIntoView(items.Last()), DispatcherPriority.Loaded);
     }
     async Task<bool> Call(Request q)
     {
@@ -101,7 +105,7 @@ public partial class MainWindow : Window
             if (q.Op == "pair") Pairing.Clear();
             NothingPending.Visibility = s.Approvals.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             Pending.Visibility = s.Approvals.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            Review.Background = s.Approvals.Length > 0 ? System.Windows.Media.Brushes.Gold : System.Windows.Media.Brushes.Transparent;
+            Review.Background = s.Approvals.Length > 0 ? System.Windows.Media.Brushes.DarkGoldenrod : System.Windows.Media.Brushes.Transparent;
             Chat.Visibility = s.Chat.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             Empty.Visibility = s.Chat.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             Bind(Chat, s.Chat); Bind(Tasks, s.Tasks); Bind(Approvals, s.Approvals); Bind(Memory, s.Memory); Bind(Devices, s.Devices);
@@ -176,8 +180,8 @@ public partial class MainWindow : Window
     {
         string op = (string)((Button)sender).Tag;
         if (op == "profile") { await Call(new("profile", Instructions.Text, ProfileName.Text)); return; }
-        if (op == "remind") { Compose("/in 15 "); return; }
-        if (op == "/health") { await Call(new("send", op)); return; }
+        if (op == "remind") { Compose("Remind me in 15 minutes to "); return; }
+        if (op == "health") { await Call(new("send", "How is my computer running?")); return; }
         if (op == "local") { link.Local(); last = null; await Call(new("state")); return; }
         if (op == "pair") { await Call(new("pair", Pairing.Text.Trim())); return; }
         if (op == "help") { await Call(new("send", "/help")); return; }
@@ -190,7 +194,7 @@ public partial class MainWindow : Window
             return;
         }
         if (op == "add") { if (await Call(new("send", "/remember " + Fact.Text))) Fact.Clear(); return; }
-        var item = (op switch { "unschedule" => Scheduled, "cancel" => Tasks, "forget" or "edit" => Memory, "revoke" => Devices, _ => Approvals }).SelectedItem as Item;
+        var item = (op switch { "unschedule" or "toggle" => Scheduled, "cancel" => Tasks, "forget" or "edit" => Memory, "revoke" => Devices, _ => Approvals }).SelectedItem as Item;
         if (item == null && op is not ("backup" or "code")) { Notice.Text = "Select an entry first."; return; }
         await Call(new(op == "unschedule" ? "cancel" : op, op == "edit" ? Fact.Text : "", item?.Id ?? "", Digest: item?.Digest ?? ""));
     }

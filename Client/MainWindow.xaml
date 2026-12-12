@@ -1,18 +1,38 @@
 <Window x:Class="Dots.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Dots" Width="684" Height="790" MinWidth="464" MinHeight="480"
  FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" TextOptions.TextFormattingMode="Display"
- Background="White" Foreground="#1B1B1B" WindowStartupLocation="CenterScreen">
+ Background="#181818" Foreground="#FAFAFA" WindowStartupLocation="CenterScreen">
  <Window.Resources>
+  <SolidColorBrush x:Key="{x:Static SystemColors.ControlTextBrushKey}" Color="#F2F2F2"/>
+  <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}" Color="#F2F2F2"/>
+  <SolidColorBrush x:Key="{x:Static SystemColors.MenuTextBrushKey}" Color="#F2F2F2"/>
+  <SolidColorBrush x:Key="{x:Static SystemColors.MenuBrushKey}" Color="#242424"/>
+  <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#565047"/>
+  <Style TargetType="ScrollBar">
+   <Setter Property="Width" Value="8"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
+    <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
+     <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0"/></Track.DecreaseRepeatButton>
+     <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+      <Border Background="#595959" Margin="1" CornerRadius="3"/>
+     </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+     <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0"/></Track.IncreaseRepeatButton>
+    </Track>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="MenuItem"><Setter Property="Foreground" Value="#FFF"/><Setter Property="Background" Value="#303030"/></Style>
+  <Style TargetType="ContextMenu"><Setter Property="Background" Value="#303030"/><Setter Property="BorderBrush" Value="#444"/></Style>
+  <Style TargetType="CheckBox"><Setter Property="Foreground" Value="#EEE"/></Style>
   <Style TargetType="Button">
-   <Setter Property="Padding" Value="12,7"/><Setter Property="Background" Value="#F3F3F3"/>
+   <Setter Property="Foreground" Value="#F1F1F1"/><Setter Property="Padding" Value="12,7"/><Setter Property="Background" Value="#303030"/>
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
     <Border x:Name="Box" CornerRadius="18" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
     </Border>
     <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Background" Value="#EAEAEA"/></Trigger>
-     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#777"/><Setter TargetName="Box" Property="BorderThickness" Value="1"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Background" Value="#535353"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#ACACAC"/><Setter TargetName="Box" Property="BorderThickness" Value="1"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
@@ -21,12 +41,12 @@
    <Setter Property="FontSize" Value="16"/><Setter Property="Width" Value="36"/><Setter Property="Height" Value="36"/>
    <Setter Property="Padding" Value="0"/><Setter Property="Background" Value="Transparent"/>
   </Style>
-  <Style TargetType="ListBox">
+  <Style TargetType="ListBox"><Setter Property="Foreground" Value="#EEEEEE"/>
    <Setter Property="BorderThickness" Value="0"/><Setter Property="Background" Value="Transparent"/>
    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
    <Setter Property="ItemTemplate"><Setter.Value><DataTemplate>
-    <Border BorderBrush="#EBEBEB" BorderThickness="0,0,0,1" Padding="6,12">
+    <Border BorderBrush="#434343" BorderThickness="0,0,0,1" Padding="6,12">
      <StackPanel>
       <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13"/>
       <TextBlock Text="{Binding Body}" TextWrapping="Wrap" Margin="0,5,0,0"/>
@@ -34,11 +54,11 @@
     </Border>
    </DataTemplate></Setter.Value></Setter>
   </Style>
-  <Style TargetType="TextBox"><Setter Property="Padding" Value="8"/><Setter Property="BorderBrush" Value="#DCDCDC"/></Style>
-  <Style TargetType="TabItem"><Setter Property="Visibility" Value="Collapsed"/></Style>
+  <Style TargetType="TextBox"><Setter Property="Background" Value="#222222"/><Setter Property="Foreground" Value="#FAFAFA"/><Setter Property="CaretBrush" Value="#F8D46A"/><Setter Property="Padding" Value="8"/><Setter Property="BorderBrush" Value="#434343"/></Style>
+  <Style TargetType="TabItem"><Setter Property="Foreground" Value="#F3F3F3"/><Setter Property="Visibility" Value="Collapsed"/></Style>
  </Window.Resources>
  <DockPanel>
-  <Border DockPanel.Dock="Left" Background="#F7F7F7" Padding="6,12">
+  <Border DockPanel.Dock="Left" Background="#111111" Padding="6,12">
    <DockPanel>
     <Button DockPanel.Dock="Bottom" Style="{StaticResource Icon}" Content="&#xE713;" ToolTip="Customize" Tag="4" Click="Navigate"/>
     <StackPanel>
@@ -69,7 +89,7 @@
        </Canvas>
       </Viewbox>
       <TextBlock Name="DotName" Text="Dot" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-      <TextBlock x:Name="Status" FontSize="12" HorizontalAlignment="Center" Foreground="#747474" Text="Connecting…"/>
+      <TextBlock x:Name="Status" FontSize="12" HorizontalAlignment="Center" Foreground="#ACACAC" Text="Connecting…"/>
      </StackPanel>
     </Button>
     <TextBlock Name="Heading" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Top" Margin="0,12,0,0"/>
@@ -79,29 +99,27 @@
      <Button Style="{StaticResource Icon}" Content="&#xE712;" ToolTip="Customize" Tag="4" Click="Navigate"/>
     </StackPanel>
    </Grid>
-   <TextBlock DockPanel.Dock="Bottom" Name="Notice" TextWrapping="Wrap" Foreground="#734B17" FontSize="13" Margin="6,6,6,0"/>
-   <TabControl Name="Tabs" BorderThickness="0" Background="Transparent" Padding="0">
+   <TextBlock DockPanel.Dock="Bottom" Name="Notice" TextWrapping="Wrap" Foreground="#F2CE84" FontSize="13" Margin="6,6,6,0"/>
+   <TabControl Foreground="#F3F3F3" Name="Tabs" BorderThickness="0" Background="Transparent" Padding="0">
     <TabItem Header=""><DockPanel>
-     <Border DockPanel.Dock="Bottom" BorderBrush="#DEDEDE" BorderThickness="1" CornerRadius="26" Margin="1,12,1,0" Padding="8">
+     <Border DockPanel.Dock="Bottom" Background="#242424" BorderBrush="#434343" BorderThickness="1" CornerRadius="26" Margin="1,12,1,0" Padding="8">
       <DockPanel>
-       <Button Style="{StaticResource Icon}" Content="&#xE710;" ToolTip="Tools" Click="ToolsClick">
+       <Button Style="{StaticResource Icon}" Content="&#xE710;" ToolTip="Suggestions" Click="ToolsClick">
         <Button.ContextMenu><ContextMenu>
-         <MenuItem Header="Check computer health" Tag="/health" Click="ChooseTool"/>
-         <MenuItem Header="List processes" Tag="/processes" Click="ChooseTool"/>
-         <MenuItem Header="List desktop windows" Tag="/windows" Click="ChooseTool"/>
-         <MenuItem Header="Check services" Tag="/services" Click="ChooseTool"/>
+         <MenuItem Header="Check my computer" Tag="How is my computer running?" Click="ChooseTool"/>
+         <MenuItem Header="Review my homelab" Tag="Is anything in my homelab unhealthy?" Click="ChooseTool"/>
+         <MenuItem Header="Research a topic" Tag="Look up " Click="ChooseTool"/>
          <Separator/>
-         <MenuItem Header="Remember something" Tag="/remember " Click="ChooseTool"/>
-         <MenuItem Header="Create a note" Tag="/note " Click="ChooseTool"/>
-         <MenuItem Header="Set a reminder" Tag="/in 15 " Click="ChooseTool"/>
-         <MenuItem Header="Recurring check" Tag="/every 60 /health" Click="ChooseTool"/>
-         <MenuItem Header="Show commands" Tag="/help" Click="ChooseTool"/>
+         <MenuItem Header="Remember something" Tag="Remember that " Click="ChooseTool"/>
+         <MenuItem Header="Create a note" Tag="Make a note about " Click="ChooseTool"/>
+         <MenuItem Header="Set a reminder" Tag="Remind me in 15 minutes to " Click="ChooseTool"/>
+         <MenuItem Header="Keep an eye on something" Tag="Keep an eye on " Click="ChooseTool"/>
         </ContextMenu></Button.ContextMenu>
        </Button>
-       <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Background="#F8D46A" Content="&#xE74A;" ToolTip="Send" Click="SendClick"/>
+       <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Background="#F8D46A" Foreground="#161616" Content="&#xE74A;" ToolTip="Send" Click="SendClick"/>
        <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE720;" Name="Mic" ToolTip="Dictate locally" Click="Dictate"/>
        <Grid>
-        <TextBlock Name="Hint" Text="Send a message" Margin="10,0" VerticalAlignment="Center" Foreground="#888"/>
+        <TextBlock Name="Hint" Text="Send a message" Margin="10,0" VerticalAlignment="Center" Foreground="#ACACAC"/>
         <TextBox Name="Input" MaxLength="1500" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" TextWrapping="Wrap"
          MaxLines="5" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Message" PreviewKeyDown="MessageKey" TextChanged="Typing"/>
        </Grid>
@@ -110,24 +128,24 @@
      <Button DockPanel.Dock="Bottom" Name="Pending" Content="Review changes" Tag="2" Click="Navigate" Visibility="Collapsed"/>
      <Grid>
       <StackPanel Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center">
-       <TextBlock Name="Welcome" Text="What can I take care of?" FontSize="21" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,20"/>
+       <TextBlock Foreground="#F3F3F3" Name="Welcome" Text="What can I take care of?" FontSize="21" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,20"/>
        <WrapPanel HorizontalAlignment="Center">
-        <Button Content="Check my PC" Tag="/health" Click="ActionClick"/>
+        <Button Content="Check my PC" Tag="health" Click="ActionClick"/>
         <Button Content="Set a reminder" Tag="remind" Click="ActionClick" Margin="8,0"/>
        </WrapPanel>
       </StackPanel>
-      <ListBox Name="Chat" Visibility="Collapsed" AutomationProperties.Name="Conversation">
+      <ListBox Name="Chat" ScrollViewer.CanContentScroll="False" Visibility="Collapsed" AutomationProperties.Name="Conversation">
        <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value></Setter>
        </Style></ListBox.ItemContainerStyle>
        <ListBox.ItemTemplate><DataTemplate>
-        <Border x:Name="Bubble" Margin="0,8,54,8" Padding="15,10" Background="#F3F3F3" CornerRadius="19" HorizontalAlignment="Left" ToolTip="{Binding Title}">
-         <TextBox Text="{Binding Body,Mode=OneWay}" TextWrapping="Wrap" BorderThickness="0" Padding="0" Background="Transparent"
+        <Border x:Name="Bubble" Margin="0,8,54,8" Padding="15,10" Background="#303030" CornerRadius="19" HorizontalAlignment="Left" ToolTip="{Binding Title}">
+         <TextBox x:Name="MessageBody" Text="{Binding Body,Mode=OneWay}" TextWrapping="Wrap" BorderThickness="0" Padding="0" Background="Transparent"
            IsReadOnly="True" IsReadOnlyCaretVisible="False" TextBlock.LineHeight="21"/>
         </Border>
         <DataTemplate.Triggers><DataTrigger Binding="{Binding Mine}" Value="True">
          <Setter TargetName="Bubble" Property="HorizontalAlignment" Value="Right"/>
-         <Setter TargetName="Bubble" Property="Background" Value="#F8D46A"/>
+         <Setter TargetName="Bubble" Property="Background" Value="#F8D46A"/><Setter TargetName="MessageBody" Property="Foreground" Value="#241D0D"/>
          <Setter TargetName="Bubble" Property="Margin" Value="54,8,0,8"/>
         </DataTrigger></DataTemplate.Triggers>
        </DataTemplate></ListBox.ItemTemplate>
@@ -136,7 +154,7 @@
     </DockPanel></TabItem>
     <TabItem Header="Activity"><DockPanel>
      <StackPanel DockPanel.Dock="Bottom" Margin="0,12">
-      <TextBlock Text="{Binding SelectedItem.Detail,ElementName=Tasks}" Margin="8" Foreground="#606060"/>
+      <TextBlock Text="{Binding SelectedItem.Detail,ElementName=Tasks}" Margin="8" Foreground="#ACACAC"/>
       <WrapPanel><Button Content="Cancel task" Tag="cancel" Click="ActionClick"/>
       <Button Content="Customize" Tag="4" Click="Navigate" Margin="8,0"/></WrapPanel>
      </StackPanel>
@@ -145,10 +163,10 @@
     <TabItem Header="Approvals"><DockPanel>
      <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right">
       <Button Content="Deny" Tag="deny" Click="ActionClick" Margin="0,0,8,0"/>
-      <Button Content="Approve selected" Background="#F8D46A" Tag="approve" Click="ActionClick"/>
+      <Button Content="Approve selected" Background="#F8D46A" Foreground="#161616" Tag="approve" Click="ActionClick"/>
      </StackPanel>
      <Grid>
-      <TextBlock Name="NothingPending" Text="No pending approvals" Foreground="#777" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      <TextBlock Name="NothingPending" Text="No pending approvals" Foreground="#ACACAC" HorizontalAlignment="Center" VerticalAlignment="Center"/>
       <ListBox Name="Approvals"/>
      </Grid>
     </DockPanel></TabItem>
@@ -170,7 +188,7 @@
      <Button Content="Save profile" Tag="profile" Click="ActionClick" HorizontalAlignment="Left"/>
      <CheckBox Name="Mute" Margin="0,14,0,0" Content="Mute alerts on this device"/>
      <CheckBox Name="Speak" Margin="0,12" Content="Read new replies aloud on this device"/>
-     <TextBlock Name="Model" TextWrapping="Wrap" FontSize="13" Foreground="#555"/>
+     <TextBlock Name="Model" TextWrapping="Wrap" FontSize="13" Foreground="#ACACAC"/>
      <TextBlock Name="Mode" FontWeight="SemiBold" Margin="0,16,0,0"/>
      <TextBox Name="Pairing" Margin="0,10" TextWrapping="Wrap" AutomationProperties.Name="Pairing details"/>
      <WrapPanel>
@@ -183,7 +201,10 @@
      <Button HorizontalAlignment="Right" Content="Revoke device" Tag="revoke" Click="ActionClick"/>
     </StackPanel></ScrollViewer></TabItem>
     <TabItem Header="Scheduled"><DockPanel>
-     <Button DockPanel.Dock="Bottom" Content="Cancel schedule" Tag="unschedule" Click="ActionClick"/>
+     <WrapPanel DockPanel.Dock="Bottom">
+      <Button Content="Pause or resume" Tag="toggle" Click="ActionClick"/>
+      <Button Content="Cancel schedule" Tag="unschedule" Margin="8,0" Click="ActionClick"/>
+     </WrapPanel>
      <ListBox Name="Scheduled"/>
     </DockPanel></TabItem>
    </TabControl>

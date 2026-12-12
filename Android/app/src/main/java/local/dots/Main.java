@@ -24,8 +24,8 @@ public class Main extends Activity {
     void bubble(JSONObject item){
         boolean mine=item.optBoolean("Mine");
         TextView v=label(item.optString("Body"),16,false);
-        v.setTextIsSelectable(true);
-        v.setBackground(shape(mine?0xfff8d46a:0xfff3f3f3,20));
+        v.setTextIsSelectable(true);if(mine)v.setTextColor(0xff201b12);
+        v.setBackground(shape(mine?0xfff8d46a:0xff303030,20));
         v.setPadding(dp(14),dp(10),dp(14),dp(10));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);
         p.gravity=mine?Gravity.END:Gravity.START;
@@ -34,10 +34,10 @@ public class Main extends Activity {
     }
     void tools(View anchor){
         PopupMenu popup=new PopupMenu(this,anchor);
-        String[] commands={"/health","/processes","/services","/remember ","/note ","/in 15 ","/every 60 /health","/help"};
-        String[] titles={"Check PC","List processes","Check services","Remember","Create note","Remind me","Recurring check","More commands"};
+        String[] suggestions={"How is my computer running?","Is anything in my homelab unhealthy?","Look up ","Remember that ","Make a note about ","Remind me in 15 minutes to ","Keep an eye on "};
+        String[] titles={"Check my computer","Review my homelab","Research a topic","Remember","Create a note","Set a reminder","Keep an eye on something"};
         for(int i=0;i<titles.length;i++)popup.getMenu().add(0,i,i,titles[i]);
-        popup.setOnMenuItemClickListener(v->{input.setText(commands[v.getItemId()]);input.setSelection(input.length());input.requestFocus();return true;});
+        popup.setOnMenuItemClickListener(v->{input.setText(suggestions[v.getItemId()]);input.setSelection(input.length());input.requestFocus();return true;});
         popup.show();
     }
     void pages(){
@@ -64,33 +64,33 @@ public class Main extends Activity {
     }
     TextView label(String text,int size,boolean bold){
         TextView v=new TextView(this);v.setText(text);v.setTextSize(size);
-        v.setTextColor(bold?0xff202020:0xff202020);
+        v.setTextColor(0xfff3f3f3);
         if(bold)v.setTypeface(Typeface.DEFAULT_BOLD);
         v.setPadding(dp(5),dp(5),dp(5),dp(5));return v;
     }
     Button button(String name,Runnable task){
         Button b=new Button(this);b.setText(name);b.setAllCaps(false);b.setTextSize(14);
-        b.setMinWidth(0);b.setMinimumWidth(0);b.setStateListAnimator(null);b.setElevation(0);b.setTextColor(0xff151515);b.setBackground(shape(0xfff5f5f5,20));b.setPadding(dp(13),0,dp(13),0);b.setMinHeight(dp(40));b.setMinimumHeight(dp(40));b.setOnClickListener(v->task.run());return b;
+        b.setMinWidth(0);b.setMinimumWidth(0);b.setStateListAnimator(null);b.setElevation(0);b.setTextColor(0xffeeeeee);b.setBackground(shape(0xff303030,20));b.setPadding(dp(13),0,dp(13),0);b.setMinHeight(dp(40));b.setMinimumHeight(dp(40));b.setOnClickListener(v->task.run());return b;
     }
     void grow(LinearLayout parent,View child){parent.addView(child,new LinearLayout.LayoutParams(0,-2,1));}
     public void onCreate(Bundle saved){
         super.onCreate(saved);
         LinearLayout layout=row(1);layout.setPadding(dp(12),dp(12),dp(12),dp(12));
-        layout.setBackgroundColor(0xffffffff);
+        layout.setBackgroundColor(0xff181818);
         layout.setOnApplyWindowInsetsListener((v,i)->{
             v.setPadding(dp(12),dp(12)+i.getSystemWindowInsetTop(),dp(12),dp(12)+i.getSystemWindowInsetBottom());return i;
         });
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        getWindow().getDecorView().setSystemUiVisibility(0);
         LinearLayout top=row(0);
         menu=button("☰",this::pages);menu.setContentDescription("Menu");menu.setTextSize(20);
         top.addView(menu,dp(58),dp(44));
         LinearLayout identity=row(1);identity.setGravity(Gravity.CENTER);
         ImageView face=new ImageView(this);face.setImageResource(R.drawable.dot);
         identity.addView(face,dp(58),dp(52));name=label("Dot",16,true);name.setPadding(0,0,0,0);
-        name.setGravity(Gravity.CENTER);identity.addView(name);status=label("Offline",12,false);status.setTextColor(0xff757575);status.setGravity(Gravity.CENTER);identity.addView(status);
+        name.setGravity(Gravity.CENTER);identity.addView(name);status=label("Offline",12,false);status.setTextColor(0xffaaaaaa);status.setGravity(Gravity.CENTER);identity.addView(status);
         identity.setOnClickListener(v->go(tab.equals("Chat")?"Tasks":"Chat"));
         grow(top,identity);top.addView(button("Stop",()->send("stop","",null)),dp(58),dp(44));layout.addView(top);
-        scroll=new ScrollView(this);list=row(1);scroll.addView(list);layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        scroll=new ScrollView(this);scroll.setFillViewport(true);list=row(1);scroll.addView(list);layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         actions=row(0);input=new EditText(this);input.setMaxLines(4);input.setBackground(null);input.setPadding(dp(10),0,dp(8),0);input.setTextSize(15);layout.addView(actions);
         setContentView(layout);
         try{
@@ -101,7 +101,7 @@ public class Main extends Activity {
         }catch(Exception e){status.setText("Storage unavailable");}
     }
     void render(){
-        list.removeAllViews();actions.removeAllViews();input.setEnabled(true);
+        list.removeAllViews();list.setGravity(Gravity.TOP);actions.removeAllViews();input.setEnabled(true);
         name.setText(state==null?"Dot":state.optString("Name","Dot"));
         actions.setBackground(null);
         if(!tab.equals("Chat")){
@@ -135,7 +135,22 @@ public class Main extends Activity {
         if(state==null){list.addView(label("Pair with your desktop in Device.",15,false));return;}
         JSONArray items=state.optJSONArray(tab);
         if(items==null)return;
-        if(items.length()==0)list.addView(label(tab.equals("Chat")?"Use /help for available commands.":"No entries",15,false));
+        if(items.length()==0 && tab.equals("Chat")){
+            list.setGravity(Gravity.CENTER);
+            list.addView(label("What can I take care of?",20,true),-2,-2);
+            if(online){
+                LinearLayout suggestions=row(0);
+                suggestions.setPadding(0,dp(12),0,0);
+                suggestions.addView(button("Check my PC",()->send("send","How is my computer running?",null)));
+                suggestions.addView(new Space(this),dp(8),1);
+                suggestions.addView(button("Set a reminder",()->{
+                    input.setText("Remind me in 15 minutes to ");
+                    input.setSelection(input.length());
+                    input.requestFocus();
+                }));
+                list.addView(suggestions,-2,-2);
+            }
+        }else if(items.length()==0) list.addView(label("No entries",15,false));
         for(int i=0;i<items.length();i++){
             JSONObject item=items.optJSONObject(i);
             if(tab.equals("Chat")){bubble(item);continue;}
@@ -149,23 +164,25 @@ public class Main extends Activity {
             }else if(tab.equals("Scheduled") || tab.equals("Tasks") && item.optString("Title").matches("(Queued|Paused|Investigating).*"))
                 buttons.addView(button("Cancel",()->send("cancel","",item)));
             else if(tab.equals("Memory")) buttons.addView(button("Forget",()->send("forget","",item)));
+            if(tab.equals("Scheduled") && !item.optString("Title").startsWith("Once"))
+                buttons.addView(button(item.optString("Title").startsWith("Paused")?"Resume":"Pause",()->send("toggle","",item)));
             list.addView(buttons);
         }
         if(tab.equals("Chat")){
             if(state.optJSONArray("Approvals").length()>0)list.addView(button("Review changes",()->go("Approvals")),-2,-2);
-            GradientDrawable frame=shape(0xffffffff,26);frame.setStroke(dp(1),0xffdedede);
+            GradientDrawable frame=shape(0xff242424,26);frame.setStroke(dp(1),0xff464646);
             actions.setBackground(frame);actions.setPadding(dp(6),dp(6),dp(6),dp(6));
             Button plus=button("+",()->{});plus.setTextSize(21);plus.setOnClickListener(this::tools);
-            plus.setContentDescription("Tools");actions.addView(plus,dp(40),dp(40));
+            plus.setContentDescription("Suggestions");actions.addView(plus,dp(40),dp(40));
             input.setHint("Send a message");grow(actions,input);input.setEnabled(online);
             Button submit=button("↑",()->send("send",input.getText().toString(),null));
-            submit.setContentDescription("Send");submit.setTextSize(20);submit.setBackground(shape(0xfff8d46a,22));
+            submit.setTextColor(0xff161616);submit.setContentDescription("Send");submit.setTextSize(20);submit.setBackground(shape(0xfff8d46a,22));
             actions.addView(submit,dp(40),dp(40));
             scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
         }
     }
     void send(String op,String text,JSONObject item){
-        if(link==null || waiting && !op.equals("stop") || !link.paired() && !op.equals("pair"))return;
+        if(link==null || (waiting && op.equals("state")) || !link.paired() && !op.equals("pair"))return;
         waiting=true;
         io.execute(()->{
             try{
