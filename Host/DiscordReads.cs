@@ -66,8 +66,8 @@ static class DiscordReads
             alerts ? $"I found {hits.Count} possible alert{(hits.Count == 1 ? "" : "s")}." : "Here’s what I found on Discord.";
         var scope = $"Checked {count} of {rooms.Length} readable channels and threads · up to 50 recent messages each.";
         if (count != rooms.Length) scope += $" I couldn’t finish {rooms.Length - count}.";
-        if (hits.Count > 8) scope += " Showing the latest 8.";
-        return $"## {headline}\n\n{scope}" + string.Concat(hits.OrderByDescending(x => x.time).Take(8).Select(x => "\n\n---\n\n" + x.line)) +
-            (alerts && hits.Count > 0 ? "\n\nSome may already be resolved. Want me to check a specific service?" : "");
+        int shown = alerts ? 3 : 8;
+        if (alerts) scope = $"Checked {count}/{rooms.Length} channels and threads." + (hits.Count > shown ? $" Latest {shown} below." : "");
+        return $"{headline} {scope}" + string.Concat(hits.OrderByDescending(x => x.time).Take(shown).Select(x => "\n\n" + x.line));
     }
 }

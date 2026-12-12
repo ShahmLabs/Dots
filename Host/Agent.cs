@@ -102,6 +102,7 @@ sealed partial class Agent : IDisposable
         {
             if (connection.IsCancellationRequested || Refresh() != "") return null;
             if (string.IsNullOrWhiteSpace(question) || question.Length > 1200 || Tools.Sensitive(question)) return "Please ask a short question without credentials.";
+            if (Tools.Thanks(question) is string thanks) return thanks;
             if (active != "") return "I’m busy. Please ask again shortly.";
             if (direct && question.Equals("status", StringComparison.OrdinalIgnoreCase)) return Status;
             snapshot = context;
@@ -194,6 +195,8 @@ sealed partial class Agent : IDisposable
                 }
                 else if (db.Find(Hash(q.Token)) is not { Kind: "device" }) throw new UnauthorizedAccessException();
             }
+            if (local && q.Op == "is-host")
+                return new(Status, [], [], [], [], [], Unchanged: q.Id.Length == 64 && Endpoint.EndsWith(" " + q.Id, StringComparison.Ordinal));
             if (q.Op == "history") return new(Status, db.Chat(q.Id), [], [], [], []);
             if (q.Op is "android-update" or "windows-update") return new(Status, [], [], [], [], [], Unchanged: true);
             broker.Expire();
@@ -379,6 +382,17 @@ sealed partial class Agent : IDisposable
     string Send(string text, string parent = "", bool approved = false)
     {
         if (text == "" || Tools.Sensitive(text)) return "Empty or sensitive text refused. Keep secrets out of chat.";
+        if (!approved && Tools.Thanks(text) is string reply)
+        {
+            db.Atomic(() =>
+            {
+                var id = db.Add("task", "Investigating", text);
+                db.RecordMessage(id, text, parent);
+                db.Move(db.Find(id)!, "Completed");
+                db.Add("chat", name, reply, digest: "answer");
+            });
+            return "";
+        }
         var v = text.Split(' ', 2);
         string arg = v.Length == 2 ? v[1].Trim() : "";
         if (!approved && parent == "" && QuickFiles.Run(text, root) is string fileAnswer)

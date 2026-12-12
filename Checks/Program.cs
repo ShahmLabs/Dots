@@ -99,6 +99,14 @@ using (var a = Start())
     Check(synced.SequenceEqual(Call().Chat) && synced.Length > 1 &&
         a.Handle(new("history", Id: synced[^1].Id, Token: paired.Secret), false).Chat.Last().Id == synced[^2].Id &&
         Rejected(new("history", Id: synced[^1].Id)), "paired history is shared, authenticated and excludes the cursor");
+    var reference = synced[^1];
+    var response = a.Handle(new("send", "thanks!", reference.Id, paired.Secret), false);
+    Check(response.Chat[^2].Receipt == "Responded" && response.Chat[^2].Quote.Length > 0 &&
+        response.Chat[^1].Body.StartsWith("Anytime") && Tools.Thanks("thanks, check Discord") == null, "short gratitude reply keeps its reference without inference");
+    var messageId = response.Chat[^1].Id;
+    Item Vote(string symbol) => a.Handle(new("react", symbol, messageId, paired.Secret), false).Chat.Single(m => m.Id == messageId);
+    Check(Vote("👍").Reaction == "👍" && Call().Chat.Single(m => m.Id == messageId).Reaction == "👍" &&
+        Vote("😂").Reaction == "😂" && Vote("😂").Reaction == "", "paired reactions add, replace and toggle across clients");
     var botFile = Path.Combine(root, "discord.key");
     const string ids = "123456789012345678 123456789012345678 123456789012345678";
     Check(Call("discord-connect", "invalid", ids).Notice.StartsWith("Check") && !File.Exists(botFile), "reject invalid bot setup before saving");

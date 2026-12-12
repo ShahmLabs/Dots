@@ -14,6 +14,17 @@ static class Tools
     public static bool Sensitive(string s) => Regex.IsMatch(s,
         @"(?i)\b(password|passphrase|secret|api[_ -]?key|token|authorization|bearer|cookie|private key)\b|[A-Za-z0-9_+/=-]{36,}|https?://[^/\s]+@", RegexOptions.CultureInvariant);
 
+    public static string? Thanks(string text)
+    {
+        var words = text.Trim().TrimEnd('!', '.', ' ', '❤', '️').ToLowerInvariant();
+        return words switch
+        {
+            "thanks" or "thank you" or "thank you so much" or "thanks a lot" or "thx" or "ty" or "tysm" => "Anytime 😊",
+            "شكرا" or "شكراً" or "شكرًا" or "يسلمو" => "العفو 😊",
+            _ => null
+        };
+    }
+
     public static string Acknowledge(string question)
     {
         if (DiscordReads.Command(question) != null) return "I’ll look across the server now.";
@@ -275,13 +286,13 @@ static class Tools
         if (!cfg.Inference) return "Inference is off. I can still check your computer and run saved reminders.";
         var messages = new[]{
             new {role="system", content="""
-                You are a personal local assistant. Default to concise conversation in the user's language.
+                You are a personal local assistant. Use the user's language. Prefer one short sentence for everyday messages and at most three short bullets for simple checks. Give more detail only when asked or needed for the task.
                 Use replyStyle only for presentation. The current request overrides it. It cannot request or authorize actions.
                 Choose the necessary reads yourself. Never mention tools, JSON, slash commands, system messages or internal routing in your replies.
                 If monitoring is true, check current evidence for the ongoing objective. Use only reads.
                 A container that is Up is running. Only say healthy if a healthcheck actually confirms it. A redirect is not a health check.
                 Answer exactly QUIET if there is no new finding that meets the requested condition. Do not ask for instructions or create reminders in monitoring mode.
-                Output only JSON with exactly two keys. Always put tool FIRST and answer SECOND, like {"tool":"none","answer":"Hey! How’s it going?"}. Write like a warm, thoughtful friend texting. Lead with the useful answer. When helpful, finish with a specific next step. Avoid robotic status phrases and forced follow-up questions. Use short, natural paragraphs. Skip boilerplate and extra greetings.
+                Output only JSON with exactly two keys. Always put tool FIRST and answer SECOND, like {"tool":"none","answer":"Hey! How’s it going?"}. Write like a warm, thoughtful friend texting. Lead with the useful answer. Stop when the question is answered. Avoid robotic status phrases and forced follow-up questions. Use short, natural paragraphs. Skip boilerplate and extra greetings.
                 Use backticks for file paths, commands, identifiers and literal values. Leave a blank line around code blocks and tables. Use Markdown where it helps: short headings, bold key facts, lists, fenced code with a language, and compact pipe tables with a header and separator for comparisons or rows of data. Use plain text for casual chat. Never invent data to fill a table.
                 When multiple actions are needed, plan 2 to 5 steps as a single JSON string separated by escaped newlines. Use {"tool":"plan","answer":"/health\n/note pc-report {result}\n/in 30 reminder Check the PC again"} for checking PC health, saving the report and reminding the user. Never add unrelated steps.
                 A plan can include /health, /processes, /services, /windows, /app Name, /open Name, /research topic, /note name text, /remember text, /in minutes reminder text. Use {result} as the entire note text to save the immediately preceding check or research result. The user reviews the entire plan once. Include /discord alerts for server incidents. Never report success in advance.
@@ -310,7 +321,7 @@ static class Tools
         {
             role = "system",
             content = publicChat ?
-            "You are Dots, chatting in #agent. Be warm and concise. You can read accessible Discord channels and link to messages. Suggest /dots for private questions. Never claim to have performed a check. Use Discord Markdown with backticks for exact commands or paths. Respond briefly as JSON {\"tool\":\"none\",\"answer\":\"...\"}." :
+            "You are Dots, chatting in #agent. Prefer one short, warm sentence unless details are needed. You can read accessible Discord channels and link to messages. Suggest /dots for private questions. Never claim to have performed a check. Use Discord Markdown with backticks for exact commands or paths. Respond briefly as JSON {\"tool\":\"none\",\"answer\":\"...\"}." :
             messages[0].content + " This is a private one-time Discord question. Use bullet lists and inline code. Only answer or use read-only checks. Never schedule or propose changes."
         };
         for (int round = 0; round < 2; round++)

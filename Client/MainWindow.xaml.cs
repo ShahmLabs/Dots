@@ -288,7 +288,8 @@ public partial class MainWindow : Window
             BotSetup.Visibility = configured ? Visibility.Collapsed : Visibility.Visible;
             MonitorServer.IsChecked = s.MonitorServer;
             ServerSettings.Visibility = DisconnectBot.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
-            Mode.Text = link.Remote ? "Paired to desktop" : "Local desktop";
+            GetCode.Visibility = LocalDevices.Visibility = link.Remote ? Visibility.Collapsed : Visibility.Visible;
+            Mode.Text = link.Remote ? "Paired · Get a new code on the host PC" : "Local desktop";
             Stop.Content = s.Status == "Stopped" && !link.Remote ? "\uE768" : "\uE71A";
             Stop.ToolTip = s.Status == "Stopped" && !link.Remote ? "Resume" : "Emergency stop";
             Pause.Content = s.Status == "Paused" ? "\uE768" : "\uE769";
