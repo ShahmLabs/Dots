@@ -45,7 +45,13 @@ public partial class MainWindow : Window
         bool startHidden = Environment.GetCommandLineArgs().Contains("--tray");
         if (startHidden) { ShowActivated = false; ShowInTaskbar = false; WindowState = WindowState.Minimized; }
         Chat.ItemsSource = messages;
-        IsVisibleChanged += (_, _) => { Animate(IsVisible ? Status.Text : "Hidden"); timer.Interval = TimeSpan.FromMilliseconds(IsVisible ? 350 : 6000); };
+        IsVisibleChanged += (_, _) =>
+        {
+            Animate(IsVisible ? Status.Text : "Hidden");
+            timer.Interval = TimeSpan.FromMilliseconds(IsVisible ? 350 : 6000);
+            if (IsVisible && last != null) Display(last.Chat, last.Draft);
+            else if (!IsVisible && followChat) messages.Clear();
+        };
         Directory.CreateDirectory(data);
         var channel = Path.Combine(data, "discord-channel.txt");
         if (File.Exists(channel)) ChannelLink.Text = File.ReadAllText(channel).Trim();
@@ -143,13 +149,13 @@ public partial class MainWindow : Window
     void Display(Item[] chat, string draft)
     {
         var rows = draft == "" ? chat : chat.Append(new Item("draft", "Writing", draft)).ToArray();
+        Chat.Visibility = rows.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Empty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (messages.SequenceEqual(rows)) return;
         int i = 0;
         while (i < rows.Length && i < messages.Count && rows[i] == messages[i]) i++;
         while (messages.Count > i) messages.RemoveAt(messages.Count - 1);
         for (; i < rows.Length; i++) messages.Add(rows[i]);
-        Chat.Visibility = rows.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        Empty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (rows.Length > 0 && followChat) Dispatcher.InvokeAsync(() => { if (messages.Count > 0) Chat.ScrollIntoView(messages.Last()); }, DispatcherPriority.Loaded);
     }
     void ClearReply(object? sender, RoutedEventArgs e) { replying = ""; ReplyBar.Visibility = Visibility.Collapsed; }
@@ -184,6 +190,7 @@ public partial class MainWindow : Window
             if (s.Unchanged && last != null)
             {
                 timer.Interval = TimeSpan.FromMilliseconds(!IsVisible ? 6000 : s.Status is "Queued" or "Investigating" or "Responding" ? 150 : 2000);
+                if (last.Draft != s.Draft) last = last with { Draft = s.Draft };
                 if (IsVisible) Display(last.Chat, s.Draft);
                 return true;
             }
@@ -223,9 +230,8 @@ public partial class MainWindow : Window
             NoTasks.Visibility = s.Tasks.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             NoMemory.Visibility = s.Memory.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             NoScheduled.Visibility = s.Scheduled?.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
-            Chat.Visibility = s.Chat.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-            Empty.Visibility = s.Chat.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            Display(s.Chat, s.Draft); Bind(Tasks, s.Tasks); Bind(Approvals, s.Approvals); Bind(Memory, s.Memory); Bind(Devices, s.Devices);
+            if (IsVisible) Display(s.Chat, s.Draft);
+            Bind(Tasks, s.Tasks); Bind(Approvals, s.Approvals); Bind(Memory, s.Memory); Bind(Devices, s.Devices);
             var newest = s.Chat.LastOrDefault();
             NotificationState.Text = s.Quiet ? "Desktop quiet mode is active." : "Previews are hidden. Desktop quiet hours apply.";
             if (!s.Quiet && !IsActive && Mute.IsChecked != true && last != null)
@@ -252,7 +258,7 @@ public partial class MainWindow : Window
             if (s.Quiet) reader?.SpeakAsyncCancelAll();
             else if (Speak.IsChecked == true && last != null && newest is { Mine: false } && newest.Id != last.Chat.LastOrDefault()?.Id && IsActive)
             {
-                try { reader ??= new(); reader.SpeakAsync(newest.Body); }
+                try { reader ??= new(); reader.SpeakAsync(ReplyBody.PlainText(newest.Body)); }
                 catch (Exception) { Speak.IsChecked = false; Notice.Text = "Local speech unavailable."; }
             }
             last = s;

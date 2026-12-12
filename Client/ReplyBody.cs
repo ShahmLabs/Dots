@@ -25,6 +25,8 @@ public sealed class ReplyBody : StackPanel
     static readonly Brush Surface = new SolidColorBrush(Color.FromRgb(30, 30, 31));
     static readonly Brush Line = new SolidColorBrush(Color.FromRgb(70, 70, 72));
 
+    internal static string PlainText(string body) => Markdown.ToPlainText(body, MarkdownStyle).Trim();
+
     public ReplyBody()
     {
         DataContextChanged += (_, e) =>

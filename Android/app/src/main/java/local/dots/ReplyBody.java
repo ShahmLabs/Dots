@@ -12,11 +12,17 @@ import org.commonmark.ext.gfm.strikethrough.*;
 import org.commonmark.ext.gfm.tables.*;
 import org.commonmark.node.*;
 import org.commonmark.parser.Parser;
+import org.commonmark.renderer.text.TextContentRenderer;
 import java.util.Arrays;
 
 final class ReplyBody extends LinearLayout {
-    private static final Parser markdown=Parser.builder().extensions(Arrays.asList(
-        TablesExtension.create(),StrikethroughExtension.create())).build();
+    private static final java.util.List<org.commonmark.Extension> extensions=Arrays.asList(
+        TablesExtension.create(),StrikethroughExtension.create());
+    private static final Parser markdown=Parser.builder().extensions(extensions).build();
+    static String preview(String body){
+        try{return TextContentRenderer.builder().extensions(extensions).build().render(markdown.parse(body)).trim();}
+        catch(RuntimeException | StackOverflowError error){return body;}
+    }
     private final Main app;
     private final OnLongClickListener menu;
     private static final int BLUE=0xff8bd6ff, DARK=0xff1e1e1f, LINE=0xff464648;

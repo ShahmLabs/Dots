@@ -42,7 +42,7 @@ public final class Alerts extends Service {
     static void post(Context c,int category,String message){
         String key=keys[category];
         String page=category==2?"Approvals":"Chat";
-        String text=prefs(c).getBoolean("preview",false)?message:"Tap to open Dots";
+        String text=prefs(c).getBoolean("preview",false)?ReplyBody.preview(message):"Tap to open Dots";
         Notification n=base(c,key,page).setContentTitle(titles[category]).setContentText(text)
             .setStyle(new Notification.BigTextStyle().bigText(text)).setAutoCancel(true)
             .setCategory(category==1?Notification.CATEGORY_REMINDER:Notification.CATEGORY_MESSAGE).build();

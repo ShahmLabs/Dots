@@ -240,7 +240,7 @@ static class Tools
             role = "system",
             content = publicChat ?
             "You are Dot, chatting in a public Discord channel. You have no desktop or private data access here. Respond briefly as JSON {\"tool\":\"none\",\"answer\":\"...\"}." :
-            messages[0].content + " This is private Discord chat. Reads only. For changes ask the user to open Dots."
+            messages[0].content + " This is private Discord chat. Use brief bullet lists for comparisons. Discord cannot render tables. Reads only. For changes ask the user to open Dots."
         };
         for (int round = 0; round < 2; round++)
         {
