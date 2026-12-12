@@ -1,4 +1,4 @@
-# Dots 0.2.0
+# Dots 0.3.0
 
 ## Start
 
@@ -10,7 +10,13 @@ Use ordinary messages like “How is my PC running?”, “Keep an eye on my hom
 
 The host reads Data\settings.json on startup. Copy settings.example.json there if needed. An empty Listen disables network access. The development PC uses 127.0.0.1 for the emulator. With that emulator running, reconnect the bridge after reboot with `adb -s emulator-5584 reverse tcp:47821 tcp:47821`.
 
-For a physical phone or laptop set Listen to the desktop's Tailscale IPv4 address and restart the host. No firewall rules are created. Install only Windows\Dots.exe on a laptop or Dots.apk on Android 9 or newer. This APK is debug-signed for local testing. On the desktop open Customize and choose Get code. Enter the entire line on the other device within two minutes. Do not share this line. The TLS certificate fingerprint and one-use code are both required. Revoke a device from the desktop. Forget the host on Android to clear the encrypted offline cache. Remote devices can control the desktop within the same approval limits. Android polls in the foreground only.
+For a physical phone or laptop set Listen to the desktop's Tailscale IPv4 address and restart the host. No firewall rules are created. Install only Windows\Dots.exe on a laptop or Dots.apk on Android 9 or newer. This APK is debug-signed for local testing. On the desktop open Customize and choose Get code. Enter the entire line on the other device within two minutes. Do not share this line. The TLS certificate fingerprint and one-use code are both required. Revoke a device from the desktop. Forget the host on Android to clear the encrypted offline cache. Remote devices can control the desktop within the same approval limits. On Android, open Menu → Notifications and allow notifications. Enable Background messages to keep checking while Dots is closed. This shows an ongoing Android notification. The phone checks the paired desktop every 15 seconds in the background and once per minute if disconnected. No cloud push service is used. Android battery restrictions, force stop or network loss can delay delivery. Reopen Dots after restarting the phone.
+
+## Notifications
+
+On Windows, use the bell in the header. Launching Dots again opens the existing tray window. Use `Windows\Dots.exe --tray` to start just the client in the tray. Each device remembers its own switches for replies, reminders, approvals and monitoring alerts. Desktop quiet hours and pause states silence automatic alerts on both devices.
+
+Android also has optional previews, local quiet hours, snooze, a test alert and links to each Android channel for sound and vibration. Matching start and end times mute all day. Quiet time suppresses alerts without replaying them later. Tap an approval notification to open the review screen. Tapping alone never authorizes anything.
 
 The host calls the local AWAC HTTPS gateway at ollama.lab.home.arpa and uses the largest supported loaded model in order of 27B, 9B, 4B. It checks residency before each completion, never requests a load or unload and has no cloud AI fallback. The gateway is authoritative for admission. Set Inference to false for offline checks. Set Games to executable names without .exe. Steam activity, fullscreen detection and 95% CPU, RAM, committed memory or GPU use also pause work. This includes local inference. GPU sampling requires Windows GPU engine counters. ObserveApps is off by default. Quiet hours are in desktop local time. Proactive enables background homelab checks every ten minutes. Low disk space is checked separately. Docker Desktop, Kuma and WUD checks are read only. Adjust HealthUrls to your local bindings.
 
