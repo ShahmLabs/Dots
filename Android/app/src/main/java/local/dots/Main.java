@@ -343,7 +343,7 @@ public class Main extends Activity {
                     if(!notice.isEmpty())Toast.makeText(this,notice,Toast.LENGTH_LONG).show();
                     if(refresh && !tab.equals("Notifications"))render();
                     draft(next.optString("Draft"));
-                    if(op.equals("send")){handler.removeCallbacks(poll);if(resumed)handler.postDelayed(poll,160);}
+                    if(op.equals("send")){handler.removeCallbacks(poll);if(resumed)handler.postDelayed(poll,80);}
                 });
             }catch(Exception e){runOnUiThread(()->{waiting=false;if(chat)sending=false;online=false;status.setText("Offline · read only");animateFace("Offline");if(!tab.equals("Notifications"))render();});}
         });
@@ -472,7 +472,7 @@ public class Main extends Activity {
         if(tab.equals("Notifications"))render();
     }
     boolean resumed;
-    final Runnable poll=new Runnable(){public void run(){send("state","",null);handler.postDelayed(this,state!=null && state.optString("Status").matches("Queued|Investigating|Responding")?220:2800);}};
+    final Runnable poll=new Runnable(){public void run(){send("state","",null);handler.postDelayed(this,state!=null && state.optString("Status").matches("Queued|Investigating|Responding")?90:2800);}};
     protected void onResume(){super.onResume();resumed=true;showPage();
         if(tab.equals("Notifications") || tab.equals("Connected apps"))render();
         if(alerts.getBoolean("background",false) && link!=null && link.paired() && getSystemService(NotificationManager.class).areNotificationsEnabled())Alerts.enable(this,true);

@@ -90,6 +90,7 @@ public partial class MainWindow : Window
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Open(); };
         tray.BalloonTipClicked += (_, _) => { Open(); NavigateTo(alertPage); };
         Closing += (_, e) => { if (!exiting) { e.Cancel = true; Hide(); } else tray.Dispose(); };
+        reveal.Tick += (_, _) => AdvanceDraft();
         timer.Tick += async (_, _) => { if (serial.CurrentCount > 0) await Call(new("state")); };
         Loaded += async (_, _) =>
         {
@@ -146,7 +147,48 @@ public partial class MainWindow : Window
         if (e.ExtentHeightChange != 0 && followChat) scroller.ScrollToEnd();
         else if (e.VerticalChange != 0) followChat = scroller.ScrollableHeight - scroller.VerticalOffset < 32;
     }
+    readonly DispatcherTimer reveal = new() { Interval = TimeSpan.FromMilliseconds(32) };
+    Item[] pendingChat = [];
+    string targetText = "", shownText = "";
+    bool finishing;
+
     void Display(Item[] chat, string draft)
+    {
+        bool incoming = draft == "" && last != null && chat.LastOrDefault() is { Digest: "answer" } reply &&
+            last.Chat.LastOrDefault()?.Id != reply.Id && last.Status is "Queued" or "Investigating" or "Responding";
+        if (draft == "" && !incoming)
+        {
+            reveal.Stop();
+            targetText = shownText = "";
+            pendingChat = [];
+            Paint(chat, "");
+            return;
+        }
+        finishing = incoming;
+        pendingChat = chat;
+        targetText = incoming ? chat[^1].Body : draft;
+        if (!targetText.StartsWith(shownText, StringComparison.Ordinal)) shownText = "";
+        if (!reveal.IsEnabled) AdvanceDraft();
+    }
+
+    void AdvanceDraft()
+    {
+        if (!IsVisible) { reveal.Stop(); return; }
+        int remaining = targetText.Length - shownText.Length;
+        int end = Math.Min(targetText.Length, shownText.Length + Math.Max(3, remaining / 12));
+        if (end > 0 && end < targetText.Length && char.IsHighSurrogate(targetText[end - 1])) end++;
+        shownText = targetText[..end];
+        if (end == targetText.Length) reveal.Stop(); else reveal.Start();
+        if (finishing && end == targetText.Length)
+        {
+            Paint(pendingChat, "");
+            shownText = targetText = "";
+            pendingChat = [];
+        }
+        else Paint(finishing ? pendingChat[..^1] : pendingChat, shownText);
+    }
+
+    void Paint(Item[] chat, string draft)
     {
         var rows = draft == "" ? chat : chat.Append(new Item("draft", "Writing", draft)).ToArray();
         Chat.Visibility = rows.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -154,6 +196,11 @@ public partial class MainWindow : Window
         if (messages.SequenceEqual(rows)) return;
         int i = 0;
         while (i < rows.Length && i < messages.Count && rows[i] == messages[i]) i++;
+        if (rows.Length == messages.Count && i == rows.Length - 1 && rows[i].Id == "draft")
+        {
+            messages[i] = rows[i];
+            i++;
+        }
         while (messages.Count > i) messages.RemoveAt(messages.Count - 1);
         for (; i < rows.Length; i++) messages.Add(rows[i]);
         if (rows.Length > 0 && followChat) Dispatcher.InvokeAsync(() => { if (messages.Count > 0) Chat.ScrollIntoView(messages.Last()); }, DispatcherPriority.Loaded);
@@ -189,12 +236,12 @@ public partial class MainWindow : Window
             var s = await link.Call(q, q.Op == "send" ? () => Display((last?.Chat ?? []).Append(new Item("sending", "You   Sending", q.Text, Receipt: "Sent")).ToArray(), "") : null);
             if (s.Unchanged && last != null)
             {
-                timer.Interval = TimeSpan.FromMilliseconds(!IsVisible ? 6000 : s.Status is "Queued" or "Investigating" or "Responding" ? 150 : 2000);
+                timer.Interval = TimeSpan.FromMilliseconds(!IsVisible ? 6000 : s.Status is "Queued" or "Investigating" or "Responding" ? 65 : 2000);
                 if (last.Draft != s.Draft) last = last with { Draft = s.Draft };
                 if (IsVisible) Display(last.Chat, s.Draft);
                 return true;
             }
-            timer.Interval = TimeSpan.FromMilliseconds(!IsVisible ? 5000 : s.Status is "Queued" or "Investigating" or "Responding" ? 150 : 2000);
+            timer.Interval = TimeSpan.FromMilliseconds(!IsVisible ? 5000 : s.Status is "Queued" or "Investigating" or "Responding" ? 65 : 2000);
             Animate(s.Status);
             Status.Text = s.Status;
             ObserveApps.IsChecked = s.ObserveApps;
