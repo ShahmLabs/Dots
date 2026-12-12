@@ -1,4 +1,4 @@
-# Dots 0.4.0
+# Dots 0.4.1
 
 Windows and Android now display formatted replies with scrollable tables, headings, lists, links, quotes and copyable code. Open Settings for profile and notification preferences.
 
