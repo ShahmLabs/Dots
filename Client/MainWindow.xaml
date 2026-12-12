@@ -220,8 +220,10 @@
          <StackPanel Name="Row" HorizontalAlignment="Left" Margin="0,2,52,2">
           <Border x:Name="Bubble" Padding="14,9" Background="#2B2B2B" CornerRadius="18" ToolTip="{Binding Title}" MouseRightButtonUp="MessageMenu">
            <StackPanel>
-            <TextBlock Name="QuoteBox" Margin="0,0,0,4" Foreground="#E2FFFFFF" MaxWidth="265" HorizontalAlignment="Left"
-                       TextTrimming="CharacterEllipsis" FontSize="12" Cursor="Hand" MouseLeftButtonUp="ReferenceClick" DataContextChanged="ReferenceChanged"/>
+            <Border Name="QuoteBox" Margin="0,0,0,5" Background="#26000000" BorderBrush="#DDFFFFFF" BorderThickness="3,0,0,0"
+                    CornerRadius="2,6,6,2" Padding="7,4" Cursor="Hand" MouseLeftButtonUp="ReferenceClick">
+             <local:ReplyReference Foreground="White" MaxWidth="265" HorizontalAlignment="Left" TextTrimming="CharacterEllipsis" FontSize="12"/>
+            </Border>
             <local:ReplyBody/>
            </StackPanel>
           </Border>

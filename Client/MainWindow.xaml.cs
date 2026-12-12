@@ -247,13 +247,9 @@ public partial class MainWindow : Window
         if (sender is Border { DataContext: Item item } && item.Reaction != "")
             await Call(new("react", item.Reaction, item.Id));
     }
-    void ReferenceChanged(object sender, DependencyPropertyChangedEventArgs e)
-    {
-        if (e.NewValue is Item item) Emoji.Reference((TextBlock)sender, item.Quote);
-    }
     void ReferenceClick(object sender, MouseButtonEventArgs e)
     {
-        if (sender is not TextBlock { DataContext: Item item }) return;
+        if (sender is not Border { DataContext: Item item }) return;
         if (messages.FirstOrDefault(m => m.Id == item.Parent) is { } source) Chat.ScrollIntoView(source);
         else Notice.Text = "Open earlier messages to see the original.";
     }

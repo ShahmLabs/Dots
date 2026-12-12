@@ -16,6 +16,20 @@ using TableCell = Markdig.Extensions.Tables.TableCell;
 
 namespace Dots;
 
+public sealed class ReplyReference : TextBlock
+{
+    public ReplyReference()
+    {
+        Loaded += (_, _) => Refresh();
+        DataContextChanged += (_, _) => { if (IsLoaded) Refresh(); };
+    }
+
+    void Refresh()
+    {
+        if (DataContext is Item { Quote.Length: > 0 } item) Emoji.Reference(this, item.Quote);
+    }
+}
+
 public sealed class ReplyBody : StackPanel
 {
     static readonly MarkdownPipeline MarkdownStyle = new MarkdownPipelineBuilder()
