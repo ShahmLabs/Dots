@@ -18,6 +18,10 @@ On the desktop, **Settings → Notice app routines** samples the active foregrou
 
 A homelab alert can suggest a recheck and a diagnostic note. Dots only proposes the note if the original issue is still present, and shows its contents for separate approval. A redirect or missing service does not prove recovery.
 
+Rate two different new chat answers with 👍 to suggest a shared style, such as lists, tables, short replies or detailed explanations. Two 👎 ratings on short or long answers can suggest changing length. Dots compares the last 20 matching ratings within 30 days and waits a week between automatic suggestions on the same topic. It never copies a rated answer into instructions.
+
+You can also type “I prefer shorter answers”, “Always use bullet points” or “Always reply in Arabic”. Review the proposed wording in Approvals within five minutes. Only approved preferences guide future Dots chat, and your current request takes priority. Edit them in Windows Memory or forget them on either client.
+
 React with 👎 to a disk, homelab or app routine suggestion to suppress further suggestions in that category for seven days. Problem alerts, existing plans and schedules stay active. React with 👍 on a suggestion in that category to restore suggestions sooner. Feedback stays local and never authorizes an action.
 
 ## Connected apps

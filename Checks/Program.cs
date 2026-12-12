@@ -287,4 +287,28 @@ using (var store = new Store(Path.Combine(root, "reviews", "dots.db")))
     Check(Change.Parse(store.Rows("kind='approval'").Single()).Content == failed && !Directory.Exists(Path.Combine(root, "reviews", "Notes")),
         "a persistent finding offers evidence for approval without writing");
 }
+using (var agent = new Agent(Path.Combine(root, "learning"), plannerSettings, () => context))
+using (var store = new Store(Path.Combine(root, "learning", "dots.db")))
+{
+    State Rate(string id) => agent.Handle(new("react", "👍", id), true);
+    State Accept(Item item) => agent.Handle(new("approve", Id: item.Id, Digest: item.Digest), true);
+    var first = store.Add("chat", "Dot", "First answer. " + new string('a', 80), digest: "answer");
+    var second = store.Add("chat", "Dot", "Second answer. " + new string('b', 80), digest: "answer");
+    Rate(first);
+    Rate(first);
+    Check(Rate(first).Approvals.Length == 0, "toggling one rating cannot teach a preference");
+    var review = Rate(second);
+    var preference = review.Approvals.Single();
+    Check(review.Memory.Length == 0 && preference.Body.Contains("Keep answers short") && !preference.Body.Contains("First answer"),
+        "two ratings propose a presentation rule without saving reply content");
+    var saved = Accept(preference).Memory.Single();
+    Check(saved.Digest == "style:Length" && store.Recall("answers short") == "", "approved style is separate from factual recall");
+    var change = agent.Handle(new("send", "I prefer detailed answers"), true).Approvals.Single();
+    agent.Handle(new("edit", "Use one paragraph.", saved.Id), true);
+    Check(Accept(change).Memory.Single().Body == "Use one paragraph.", "stale approval cannot overwrite an edit");
+    change = agent.Handle(new("send", "Always be more detailed"), true).Approvals.Single();
+    var denied = agent.Handle(new("deny", Id: change.Id, Digest: change.Digest), true);
+    Check(denied.Memory.Single().Body == "Use one paragraph." &&
+        agent.Handle(new("forget", Id: denied.Memory.Single().Id), true).Memory.Length == 0, "decline and forget learned style");
+}
 Directory.Delete(root, true);

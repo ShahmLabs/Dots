@@ -115,6 +115,15 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         });
         return "Draft saved. Review it before posting.";
     }
+    Entry? Style(string topic) => db.Rows("kind='memory' and digest=$p0", "style:" + topic).SingleOrDefault();
+    public string Preference(string topic, string style)
+    {
+        var old = Style(topic);
+        if (old?.Body == style) return "That reply preference is already saved.";
+        if (db.Rows("kind='approval'").Select(Change.Parse).Any(c => c.Kind == "Preference" && c.Name == topic))
+            return "A preference for this is already awaiting review.";
+        return Queue(new("Preference", topic, style, old?.Id ?? "absent"));
+    }
     string Queue(Change c)
     {
         if (db.Scalar("select count(*) from entries where kind='approval'") == "16") return "Too many pending changes.";
@@ -129,6 +138,11 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
     {
         var c = Change.Parse(e);
         bool add = c.Before == "absent";
+        if (c.Kind == "Preference")
+        {
+            var before = add ? "" : $"Replaces: {db.Find(c.Before)?.Body}\n\n";
+            return new(e.Id, "Reply style · " + c.Name, $"{before}{c.Content}\n\nApplies to future private chats. Forget it in Memory at any time.\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}", e.Digest);
+        }
         if (c.Kind == "Reply")
             return new(e.Id, "Reply in Discord", $"Public reply to https://discord.com/channels/{c.Name}\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest, Detail: c.Content);
         if (c.Kind == "Check")
@@ -169,6 +183,20 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         var c = Change.Parse(e);
         if (req.Op != "approve" || c.Digest(e.Id, e.Due) != req.Digest || e.Due <= Now || !allowed())
             return "Approval unavailable.";
+        if (c.Kind == "Preference")
+        {
+            var old = Style(c.Name);
+            if ((old?.Id ?? "absent") != c.Before) { db.Move(e, "Invalidated"); return "Reply preference changed. Please ask again."; }
+            if (old == null && db.Rows("kind='memory'").Length >= 100) return "Memory is full. Remove an entry first.";
+            db.Atomic(() =>
+            {
+                if (old != null) db.Remove(old);
+                db.Add("memory", "Reply style · " + c.Name, c.Content, digest: "style:" + c.Name);
+                if (Style(c.Name)?.Body != c.Content) throw new InvalidDataException();
+                db.Move(e, "Completed");
+            });
+            return "Saved your reply style. You can change it in Memory.";
+        }
         if (c.Kind is "Research" or "Discord" or "Check" or "Reply")
         {
             if (c.Kind == "Discord" && DiscordChannel.Preview(root, c.Content) != c) { db.Move(e, "Invalidated"); return "Discord connection changed."; }

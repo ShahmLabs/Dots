@@ -303,12 +303,13 @@ sealed partial class Agent : IDisposable
                 else if (q.Op is "forget" or "edit" && db.Find(q.Id) is { Kind: "memory" } m)
                 {
                     if (q.Op == "edit" && (Tools.Sensitive(q.Text) || string.IsNullOrWhiteSpace(q.Text))) notice = "Invalid memory.";
-                    else db.Atomic(() => { db.Remove(m); if (q.Op == "edit") db.Add("memory", "User", q.Text); });
+                    else db.Atomic(() => { db.Remove(m); if (q.Op == "edit") db.Add("memory", m.Status, q.Text, digest: m.Digest); });
                 }
-                else if (q.Op == "react" && db.Find(q.Id) is { Kind: "chat" } && q.Text is "🩷" or "👍" or "👎" or "🦋" or "😂" or "✅" or "❤️" or "🔥" or "🎉" or "👀")
+                else if (q.Op == "react" && db.Find(q.Id) is { Kind: "chat" } rated && q.Text is "🩷" or "👍" or "👎" or "🦋" or "😂" or "✅" or "❤️" or "🔥" or "🎉" or "👀")
                     db.Atomic(() =>
                     {
                         db.Run("insert into messages(id,parent,receipt,reaction) values($p0,'','',$p1) on conflict(id) do update set reaction=case when reaction=$p1 then '' else $p1 end", q.Id, q.Text);
+                        if (rated.Digest == "answer") LearnRating(rated, q.Text);
                         if (q.Id.StartsWith("tip-"))
                         {
                             string key = "feedback-" + q.Id.Split('-')[1];
@@ -413,6 +414,7 @@ sealed partial class Agent : IDisposable
                 break;
         }
         if (text.StartsWith('/')) return broker.Suggest(text);
+        if (!approved && parent == "" && text.Length < 100 && StyleRequest(text) is string result) return result;
         return Queue(text, Now, parent);
     }
     string Queue(string text, long due, string parent = "")
@@ -515,14 +517,15 @@ sealed partial class Agent : IDisposable
                 }
             });
             string memory = db.Recall(job.Body);
-            var history = db.Rows("kind='chat' and digest not in ('ack','inbox') order by rowid desc limit 9").Skip(1)
+            var history = db.Rows("kind='chat' and digest not in ('ack','inbox','review') order by rowid desc limit 9").Skip(1)
                 .Where(i => !Tools.Sensitive(i.Body)).Reverse().Select(i => i.Display()).ToArray();
             if (parent != "" && !Tools.Sensitive(parent)) memory += "\nQuoted message: " + parent;
             var snapshot = context;
-            _ = Task.Run(() => Execute(job, memory, history, snapshot, work.Token));
+            var style = ReplyStyle();
+            _ = Task.Run(() => Execute(job, memory, history, style, snapshot, work.Token));
         }
     }
-    async Task Execute(Entry job, string memory, Item[] history, Context snapshot, CancellationToken ct)
+    async Task Execute(Entry job, string memory, Item[] history, string style, Context snapshot, CancellationToken ct)
     {
         string answer, status = "Completed", suggestion = "";
         bool review = job.Digest == "review";
@@ -555,7 +558,7 @@ sealed partial class Agent : IDisposable
                 _ when watch => await Tools.Ask(cfg, job.Body[8..], memory, [], name, instructions, snapshot, Selected, _ => { }, ct, true),
                 _ when job.Body.StartsWith("Reminder · ") => job.Body,
                 _ => await Tools.Ask(cfg, job.Body, memory, history, name, instructions, snapshot,
-                    Selected, command => suggestion = command, ct, progress: part => { lock (sync) if (!ct.IsCancellationRequested) draft = part; })
+                    Selected, command => suggestion = command, ct, progress: part => { lock (sync) if (!ct.IsCancellationRequested) draft = part; }, replyStyle: style)
             };
             if (answer.StartsWith("Open classic Outlook on this desktop")) status = "Unavailable";
             if (job.Status == "Approved" && (ct.IsCancellationRequested || string.IsNullOrWhiteSpace(answer) ||
@@ -592,7 +595,8 @@ sealed partial class Agent : IDisposable
                     if (answer != "") db.Add("chat", name, answer, digest:
                         job.Status == "Approved" && Change.Parse(job).Content == "/outlook" ? "inbox" :
                         suggestion != "" && answer.StartsWith("Review") ? "review" : review || watch ? "alert" :
-                        job.Body.StartsWith("Reminder · ") ? "reminder" : "",
+                        job.Body.StartsWith("Reminder · ") ? "reminder" :
+                        status == "Completed" && job.Status != "Approved" && suggestion == "" ? "answer" : "",
                         id: review && answer.StartsWith("I found a change") ? "tip-homelab-" + job.Id : null);
                     if (job.Status == "Approved") FollowUp(job.Id, answer);
                 });

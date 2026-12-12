@@ -115,7 +115,7 @@ sealed class Store : IDisposable
     {
         id ??= Random(8);
         Run("insert into entries values($p0,$p1,$p2,$p3,$p4,$p5,$p6)", id, kind, status, Seal(body), Now, due, digest);
-        if (kind == "memory") Run("insert into terms values($p0,$p1)", id, string.Join(" ", Words(body)));
+        if (kind == "memory" && !digest.StartsWith("style:")) Run("insert into terms values($p0,$p1)", id, string.Join(" ", Words(body)));
         if (kind is "task" or "approval" or "device") Audit(id, status + " " + digest);
         return id;
     }
