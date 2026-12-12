@@ -1,6 +1,6 @@
-# Dots 0.5.3
+# Dots 0.5.4
 
-This host update adds approval-based learning from ratings and explicit reply preferences. The Android app remains at 0.5.1.
+Dots can suggest daily prompts for checks you repeat across several days. The Android app remains at 0.5.1.
 
 ## Start
 
