@@ -1,4 +1,6 @@
-# Dots 0.3.0
+# Dots 0.3.1
+
+This update adds Discord setup on Windows. The Android client remains at 0.3.0.
 
 ## Start
 
