@@ -1,4 +1,4 @@
-# Dots 0.5.0
+# Dots 0.5.1
 
 Review plans one step at a time, notice app routines, monitor Discord incidents and connect Android message previews.
 
