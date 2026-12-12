@@ -1,6 +1,6 @@
-# Dots 0.4.1
+# Dots 0.4.2
 
-Windows and Android now display formatted replies with scrollable tables, headings, lists, links, quotes and copyable code. Open Settings for profile and notification preferences.
+This host update keeps Dots available during games while resources allow. The Android client remains at 0.4.1.
 
 ## Start
 
