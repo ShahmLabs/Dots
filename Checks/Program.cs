@@ -31,10 +31,16 @@ using (var a = Start())
     State Decide(Item item, string op = "approve") => Call(op, "", item.Id, item.Digest);
     Check(Send("/note ../escape foo").Approvals.Length == 0 && Send("/skill unsafe /delete").Approvals.Length == 0, "path and skill boundary");
     Check(Send("/remember password=hunter2").Memory.Length == 0, "sensitive input refused");
-    var proposal = Send("/note meeting draft").Approvals.Single();
+    Item PendingNote(string text)
+    {
+        using var store = new Store(dbFile);
+        new Broker(store, root, () => true, _ => "").Propose("Note", text);
+        return Call().Approvals.Single();
+    }
+    var proposal = PendingNote("meeting draft");
     Check(Decide(proposal, "deny").Approvals.Length == 0 && !File.Exists(path), "denial");
     Check(Decide(proposal).Approvals.Length == 0 && !File.Exists(path), "replay after denial");
-    proposal = Send("/note meeting approved").Approvals.Single();
+    proposal = PendingNote("meeting approved");
     Check(Decide(proposal with { Digest = "tampered" }).Approvals.Length == 1 && !File.Exists(path), "wrong digest");
     context = context with { Locked = true };
     Check(Decide(proposal).Status == "Locked" && !File.Exists(path), "lock blocks execution");
@@ -45,7 +51,7 @@ using (var a = Start())
     File.WriteAllText(path, "user");
     Check(Decide(proposal).Approvals.Length == 0 && File.ReadAllText(path) == "user", "changed target preserved");
     File.Delete(path);
-    proposal = Send("/note meeting approved").Approvals.Single();
+    proposal = PendingNote("meeting approved");
     created = proposal.Id;
     var results = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Task.Run(() => Decide(proposal))));
     Check(results.Count(x => x.Notice == "Change verified.") == 1 && File.ReadAllText(path) == "approved", "concurrent approval executes once");
@@ -60,15 +66,13 @@ using (var a = Start())
     Check(Send("Hello").Notice == "Already queued.", "deduplication");
     a.Tick();
     for (int i = 0; i < 100 && Call().Status == "Investigating"; i++) await Task.Delay(25);
-    var read = Send("/run daily").Approvals.Single();
-    Check(Send("/health").Notice == "Already awaiting approval.", "no duplicate pending read");
-    Decide(read);
+    Check(Send("/run daily").Approvals.Length == 0, "read-only skills run directly");
     a.Tick();
     for (int i = 0; i < 100 && Call().Status == "Investigating"; i++) await Task.Delay(25);
     Check(Call().Chat.Last().Body.Contains("RAM available"), "approved skill readback");
     var chat = Call().Chat;
     Check(chat.Any(m => m.Receipt == "Unavailable") && Call("react", "👍", chat.Last().Id).Chat.Last().Reaction == "👍", "offline reply receipt and reaction");
-    var m = Decide(Send("/remember morning coffee").Approvals.Single()).Memory.Single();
+    var m = Send("/remember morning coffee").Memory.Single();
     Call("edit", "morning tea", m.Id);
     using (var db = new Store(dbFile)) Check(db.Recall("tea") == "morning tea" && db.Recall("coffee") == "", "memory correction and retrieval");
     a.Endpoint = "test";
@@ -84,7 +88,7 @@ using (var a = Start())
     a.Handle(incoming with { Id = "Outlook", Text = "Your verification code is 123456" }, false);
     Check(Call().Chat.Count(m => m.Digest == "inbox") == 1 && Call().Approvals.Length == 0, "paired previews deduplicate, hide codes and never execute");
     Check(a.Handle(new("monitor-server", "on", Token: paired.Secret), false).Notice == "Action unavailable.", "server monitoring is desktop only");
-    Check(Decide(Send("/outlook").Approvals.Single(), "deny").Approvals.Length == 0, "Outlook requires approval");
+    Check(Send("/outlook").Approvals.Length == 0, "Outlook read runs directly");
     Check(Rejected(new("pair", code, "copy")) && Rejected(new("state")), "one-time pairing and unauthorized access");
     Check(a.Handle(new("state", Token: paired.Secret), false).Memory.Length == 1, "paired client synchronized");
     var botFile = Path.Combine(root, "discord.key");
@@ -106,7 +110,7 @@ using (var a = Start())
     using (var busy = new Agent(Path.Combine(root, "busy"), cfg, () => context))
     {
         State Local(string op, string text = "", string id = "", string digest = "") => busy.Handle(new(op, text, id, "", digest), true);
-        var note = Local("send", "/note busy draft").Approvals.Single();
+        var note = Local("send", "/plan /note busy draft\n/remember busy").Approvals.Single();
         context = context with { Gaming = true, Gpu = 95 };
         Check(Local("approve", "", note.Id, note.Digest).Status == "Gaming" && !File.Exists(Path.Combine(root, "busy", "Notes", "busy.txt")), "gaming under GPU pressure blocks execution");
         var blocked = Local("send", "Check my PC");
@@ -122,7 +126,7 @@ using (var a = Start())
     }
     Call("revoke", id: Call().Devices.Single().Id);
     Check(Rejected(new("state", Token: paired.Secret)), "revocation");
-    var expired = Send("/note expired x").Approvals.Single();
+    var expired = PendingNote("expired x");
     using (var db = new Store(dbFile)) db.Run("update entries set due=0 where id=$p0", expired.Id);
     Check(Decide(expired).Tasks.Any(t => t.Title.StartsWith("Expired")), "expiration");
     Send("/health");
@@ -134,7 +138,7 @@ using (var a = Start())
     Call("resume");
     Call("profile", "Use short replies", "Birch");
     Decide(Send("/every 10 /health").Approvals.Single());
-    Decide(Send("/in 5 coffee").Approvals.Single());
+    Send("/in 5 coffee");
     Check(Call().Scheduled?.Length == 2, "one-time and recurring schedules");
     using (var db = new Store(dbFile))
     {
@@ -156,13 +160,11 @@ using (var a = Start())
     var timer = Call().Scheduled!.Single(t => t.Title.StartsWith("Every"));
     using (var db = new Store(dbFile)) db.Run("update entries set due=$p1 where id=$p0", timer.Id, Store.Now);
     a.Tick();
-    Check(Call().Approvals.Single().Title == "Check computer health", "scheduled checks wait for approval each time");
-    Decide(Call().Approvals.Single(), "deny");
+    Check(Call().Approvals.Length == 0 && Call().Tasks.Any(t => t.Title.StartsWith("Approved")), "scheduled reads run without another approval");
     Check(Call("toggle", id: timer.Id).Scheduled!.Any(t => t.Title.StartsWith("Paused")), "pause an individual recurring check");
     Check(Tools.Findings("WUD:4302 · HTTP 200\napp - Up 4 days (healthy)") == "", "healthy checks remain silent");
     Check(Tools.Findings("app - Up 2 hours (unhealthy)") == Tools.Findings("app - Up 3 hours (unhealthy)") && Tools.Findings("app - Up 3 hours (unhealthy)") != "", "ignore uptime changes in alerts");
-    var research = Send("/research Saturn").Approvals.Single();
-    Check(Decide(research, "deny").Approvals.Length == 0, "public queries require approval");
+    Check(Send("/research Saturn").Approvals.Length == 0, "research runs directly");
     File.WriteAllLines(Path.Combine(root, "discord.key"), ["123456789012345678", "fixture"]);
     var post = Send("/discord send Hello").Approvals.Single();
     File.WriteAllLines(Path.Combine(root, "discord.key"), ["123456789012345678", "fixture"]);
@@ -170,7 +172,7 @@ using (var a = Start())
     Check(Send("/discord poll Incomplete|One").Approvals.Length == 0, "reject incomplete Discord polls");
     var newCode = Call("code").Secret.Split(' ').Last();
     a.Handle(new("pair", newCode, "test"), false);
-    Send("/note pending approval");
+    PendingNote("pending approval");
     Call("backup");
     backup = Directory.GetFiles(root, "backup-*.db").Single();
     using var store = new Store(dbFile);
@@ -202,7 +204,7 @@ using (var agent = Planner())
     var plan = SendPlan("/health\n/note snapshot {result}\n/in 20 reminder Review snapshot");
     pending = plan.Approvals.Single();
     agent.Tick();
-    Check(pending.Title.Contains("Step 1 of 3") && agent.Handle(new("state"), true).Tasks.Length == 0, "planning runs nothing before approval");
+    Check(pending.Title.Contains("3 steps") && pending.Body.Contains("snapshot") && pending.Body.Contains("Review snapshot") && agent.Handle(new("state"), true).Tasks.Length == 0, "planning runs nothing before approval");
 }
 using (var agent = Planner())
 {
@@ -211,15 +213,13 @@ using (var agent = Planner())
     Decide(pending);
     agent.Tick();
     for (int i = 0; i < 100 && State().Status == "Investigating"; i++) await Task.Delay(25);
-    var note = State().Approvals.Single();
     var snapshot = Path.Combine(plannerRoot, "Notes", "snapshot.txt");
-    Check(note.Title.Contains("Step 2 of 3") && note.Body.Contains("RAM available") && !File.Exists(snapshot), "restart keeps the plan and previews actual results");
-    var timer = Decide(note).Approvals.Single();
-    Check(File.ReadAllText(snapshot).Contains("RAM available") && State().Scheduled!.Length == 0 && timer.Title.Contains("Step 3 of 3"), "verified note does not approve reminder");
-    Check(Decide(timer, "deny").Chat.Last().Body.Contains("stopped") && State().Scheduled!.Length == 0, "denial stops remaining steps");
+    Check(File.ReadAllText(snapshot).Contains("RAM available") && State().Scheduled!.Length == 1 &&
+        State().Approvals.Length == 0 && State().Chat.Last().Body.Contains("All done"), "one approval carries results through the full plan after restart");
     var pair = agent.Handle(new("send", "/plan /remember prefers tea\n/in 10 reminder Tea"), true);
-    var last = Decide(pair.Approvals.Single()).Approvals.Single();
-    Check(Decide(last).Chat.Last().Body.Contains("Plan complete") && State().Scheduled!.Length == 1, "verified completion follows up in chat");
+    Check(Decide(pair.Approvals.Single(), "deny").Chat.Last().Body.Contains("stopped") && State().Memory.Length == 0, "denial prevents the whole plan");
+    pair = agent.Handle(new("send", "/plan /remember prefers tea\n/in 10 reminder Tea"), true);
+    Check(Decide(pair.Approvals.Single()).Chat.Last().Body.Contains("All done") && State().Scheduled!.Length == 2, "verified completion follows up in chat");
     var expiring = agent.Handle(new("send", "/plan /health\n/remember stale"), true).Approvals.Single();
     using var store = new Store(Path.Combine(plannerRoot, "dots.db"));
     store.Run("update entries set due=0 where id=$p0", expiring.Id);
@@ -230,7 +230,7 @@ using (var agent = Planner())
     store.Add("sample", "Observed", "Editor", digest: slot, id: slot + DateTime.Today.AddDays(-1).ToString("yyyyMMdd"));
     agent.Handle(new("observe", "on"), true);
     agent.Tick();
-    Check(State().ObserveApps && State().Approvals.Single().Title.Contains("Step 1") && State().Memory.Length == 1, "routine observation proposes without saving a preference");
+    Check(State().ObserveApps && State().Approvals.Single().Title.Contains("full plan") && State().Memory.Length == 1, "routine observation proposes without saving a preference");
     agent.Handle(new("observe", "off"), true);
     Check(!State().ObserveApps && store.Scalar("select count(*) from entries where kind='sample'") == "0", "disabling observation clears samples");
 }
@@ -292,8 +292,8 @@ using (var store = new Store(Path.Combine(root, "reviews", "dots.db")))
     check = store.Rows("kind='approval'").Single();
     store.Move(check, "Completed");
     agent.FollowUp(check.Id, failed);
-    Check(Change.Parse(store.Rows("kind='approval'").Single()).Content == failed && !Directory.Exists(Path.Combine(root, "reviews", "Notes")),
-        "a persistent finding offers evidence for approval without writing");
+    Check(store.Rows("kind='approval'").Length == 0 && File.ReadAllText(Directory.GetFiles(Path.Combine(root, "reviews", "Notes")).Single()) == failed,
+        "the approved conditional plan records only persistent evidence");
 }
 using (var agent = new Agent(Path.Combine(root, "learning"), plannerSettings, () => context))
 using (var store = new Store(Path.Combine(root, "learning", "dots.db")))
@@ -326,7 +326,7 @@ using (var store = new Store(Path.Combine(root, "patterns", "dots.db")))
     State Approve(Item item) => agent.Handle(new("approve", Id: item.Id, Digest: item.Digest), true);
     async Task<State> Health()
     {
-        Approve(agent.Handle(new("send", "/health"), true).Approvals.Single());
+        agent.Handle(new("send", "/health"), true);
         agent.Tick();
         for (int i = 0; i < 100 && Read().Status == "Investigating"; i++) await Task.Delay(25);
         return Read();
@@ -340,11 +340,14 @@ using (var store = new Store(Path.Combine(root, "patterns", "dots.db")))
     }
     var offered = await Health();
     var daily = offered.Approvals.Single();
-    Check(offered.Scheduled!.Length == 0 && daily.Body.Contains("Ask before each check") && offered.Chat.Last().Id.StartsWith("tip-checks-"),
+    Check(offered.Scheduled!.Length == 0 && daily.Body.Contains("Runs automatically") && offered.Chat.Last().Id.StartsWith("tip-checks-"),
         "three days of manual checks suggest a daily prompt without scheduling it");
     Check(Approve(daily).Scheduled!.Length == 1 && (await Health()).Approvals.Length == 0, "an existing schedule prevents duplicate prompts");
     store.Run("update entries set due=$p0 where kind='schedule'", Store.Now);
     agent.Tick();
-    Check(Read().Approvals.Single().Title == "Check computer health", "learned routine waits for permission when due");
+    Check(Read().Approvals.Length == 0 && Read().Tasks.Any(t => t.Title.StartsWith("Approved")), "approved routine proceeds without another prompt");
 }
+Check(DiscordReads.Command("can you check discord for any alerts?") == "alerts" &&
+    DiscordReads.Command("search discord for outage") == "search outage" &&
+    DiscordReads.Command("post alerts to discord") == null, "route server-wide reads without swallowing writes");
 Directory.Delete(root, true);

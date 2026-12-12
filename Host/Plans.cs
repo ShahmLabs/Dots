@@ -30,16 +30,34 @@ sealed partial class Agent
         public string Current => Steps[Index];
     }
 
+    static bool ReadOnlyStep(string command) => Broker.ValidSkill(command) ||
+        command is "/windows" or "/outlook" || command.StartsWith("/inspect ") ||
+        command.StartsWith("/app ") || command.StartsWith("/research ") || DiscordReads.Command(command) != null;
+
+    string RunPending()
+    {
+        var entry = db.Find(broker.PendingId)!;
+        var notice = broker.Decide(new("approve", Id: entry.Id, Digest: entry.Digest));
+        if (db.Find(entry.Id)?.Kind == "approval") db.Move(entry, "Cancelled");
+        return db.Find(entry.Id)?.Status == "Approved" ? "" : notice;
+    }
+
+    string QuickRequest(string command)
+    {
+        var notice = broker.Suggest(command);
+        return broker.PendingId == "" ? notice : RunPending();
+    }
+
     string Propose(string commands, string? findings = null)
     {
         var steps = commands.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        if (steps.Length == 1) return broker.Suggest(steps[0]);
+        if (steps.Length == 1) return ReadOnlyStep(steps[0]) ? QuickRequest(steps[0]) : broker.Suggest(steps[0]);
         if (steps.Length is < 2 or > 5 || commands.Length > 1400 || Tools.Sensitive(commands) ||
-            steps.Any(s => !Regex.IsMatch(s, @"^/(health|processes|windows|services|app [\p{L}\p{N} ._+-]{1,60}|note [\w-]{1,40} .+|remember .+|open .+|research .+|in \d{1,4} reminder .+)$")))
+            steps.Any(s => !Regex.IsMatch(s, @"^/(health|processes|windows|services|discord (?:alerts|channels|read)|app [\p{L}\p{N} ._+-]{1,60}|note [\w-]{1,40} .+|remember .+|open .+|research .+|in \d{1,4} reminder .+)$")))
             return "I couldn’t validate that plan. Nothing was run.";
         for (int i = 0; i < steps.Length; i++)
             if (steps[i].Contains("{result}") && (i == 0 || !Regex.IsMatch(steps[i], @"^/note [\w-]+ \{result\}$") ||
-                !Regex.IsMatch(steps[i - 1], @"^/(health|processes|windows|services|app |research )")))
+                !Regex.IsMatch(steps[i - 1], @"^/(health|processes|windows|services|discord |app |research )")))
                 return "Only a local note can use the previous check’s result.";
 
         var plan = new Plan(steps, 0, findings);
@@ -48,7 +66,12 @@ sealed partial class Agent
         db.Add("plan", "Waiting", JsonSerializer.Serialize(plan), digest: broker.PendingId);
         var outline = string.Join("\n", steps.Select((s, i) => $"{i + 1}. {Broker.Describe(s)}"));
         if (findings != null) outline += " only if the problem persists.";
-        return $"**Here's my plan**\n\n{outline}\n\nPlease review step 1. I’ll ask before each step.";
+        if (steps.All(ReadOnlyStep))
+        {
+            var result = RunPending();
+            return result == "" ? $"**I’ll check these in order**\n\n{outline}" : result;
+        }
+        return $"**Here’s my plan**\n\n{outline}\n\nOne approval covers these steps. I’ll stop if anything fails.";
     }
 
     Item Preview(Entry e)
@@ -62,10 +85,22 @@ sealed partial class Agent
             return item;
         }
         var plan = JsonSerializer.Deserialize<Plan>(link.Body)!;
-        return item with { Title = $"{plan.Label} · {item.Title}", Body = item.Body + "\n\nApproves this step only." };
+        var outline = string.Join("\n", plan.Steps.Select((s, i) => $"{i+1}. {Broker.Describe(s)}" +
+            (s.StartsWith("/note ") && !s.EndsWith(" {result}") ? " · " + s.Split(' ', 3)[2] : "")));
+        if (plan.Findings != null) outline += " only if the problem persists.";
+        return item with { Title = $"Approve full plan · {plan.Steps.Length} steps",
+            Digest = Hash(e.Digest + link.Body), Body = outline + "\n\nI’ll verify each step before continuing.\nExpires " +
+                DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime.ToShortTimeString() };
     }
 
-    // The next approval is created only after the previous operation has a terminal receipt.
+    string DecideChange(Request request)
+    {
+        if (db.Find(request.Id) is not { Kind: "approval" } entry ||
+            db.Scalar("select id from entries where kind='plan' and digest=$p0", request.Id) == "") return broker.Decide(request);
+        if (Preview(entry).Digest != request.Digest) return "Request unavailable or changed.";
+        return broker.Decide(request with { Digest = entry.Digest });
+    }
+
     internal void FollowUp(string id, string result = "")
     {
         var link = db.Rows("kind='plan' and digest=$p0", id).SingleOrDefault();
@@ -76,7 +111,6 @@ sealed partial class Agent
         db.Atomic(() =>
         {
             string message;
-            bool pending = false;
             db.Remove(link);
             if (step?.Status != "Completed")
                 message = $"{plan.Label} · {step?.Status ?? "Unavailable"}. I stopped the plan here.";
@@ -85,7 +119,7 @@ sealed partial class Agent
                     ? "The affected services passed the recheck. I skipped the diagnostic note."
                     : "I couldn’t reproduce the original finding. I skipped the note and will keep watching.";
             else if (plan.Index + 1 == plan.Steps.Length)
-                message = $"**Plan complete.** I verified all {plan.Steps.Length} steps.\n\n" + string.Join("\n", plan.Steps.Select(s => "✓ " + Broker.Describe(s)));
+                message = $"All done! I checked all {plan.Steps.Length} steps.\n\n" + string.Join("\n", plan.Steps.Select(s => "✓ " + Broker.Describe(s)));
             else
             {
                 var next = plan with { Index = plan.Index + 1 };
@@ -103,12 +137,15 @@ sealed partial class Agent
                 if (broker.PendingId == "") message = $"I stopped before step {next.Index + 1}. {notice}";
                 else
                 {
-                    pending = true;
-                    db.Add("plan", "Waiting", JsonSerializer.Serialize(next), digest: broker.PendingId);
-                    message = $"Step {plan.Index + 1} verified. **{next.Label}** · {Broker.Describe(next.Current)}. Ready for your approval.";
+                    var nextId = broker.PendingId;
+                    db.Add("plan", "Waiting", JsonSerializer.Serialize(next), digest: nextId);
+                    db.Add("chat", name, $"✓ Step {plan.Index + 1} done. **{next.Label}** · {Broker.Describe(next.Current)}", digest: "ack");
+                    RunPending();
+                    FollowUp(nextId);
+                    return;
                 }
             }
-            db.Add("chat", name, message, digest: pending ? "review" : "");
+            db.Add("chat", name, message);
         });
     }
 }

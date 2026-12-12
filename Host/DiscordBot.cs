@@ -12,7 +12,7 @@ static class DiscordBot
     static readonly Regex Problem = new(@"\b(outage|unreachable|unavailable|offline|crash(?:ed|ing)?|broken|failed|failing|failure|critical|timed? out|timeout|not working|(?:server|service|site|app|api|website|bot|database) (?:is )?down|(?:http |error )50[0234]|50[0234] error)\b|متعطل|مش شغال|عطل|توقف عن العمل", RegexOptions.IgnoreCase);
     static readonly Regex RoutineText = new(@"(?i)\bcritical event monitor\b|\b(?:critical(?: events)?|failures?|errors?|failed|timeouts?)\W{1,12}0\b|\b(?:no|zero|0)\s+(?:critical events|critical(?! events\b)|failed|failures?|errors?|timeouts?)\b(?!\W{1,12}[1-9])");
     static readonly Regex AppFailure = new(@"(?i)\b(?:unhandled (?:[\w.]+ )?exception|application error|application crash|(?:event )?level\W{1,12}error)\b");
-    static string Body(IMessage message) => string.Join("\n", new[] { message.Content }.Concat(
+    internal static string Body(IMessage message) => string.Join("\n", new[] { message.Content }.Concat(
         message.Embeds.SelectMany(e => new[] { e.Title, e.Description }.Concat(e.Fields.Select(f => $"{f.Name}: {f.Value}"))))).Trim();
 
     public static bool Incident(string body) => body.Length is > 0 and <= 4000 && (Problem.IsMatch(RoutineText.Replace(body, "")) || AppFailure.IsMatch(body)) &&
@@ -101,6 +101,7 @@ static class DiscordBot
                             .AddOption("message", ApplicationCommandOptionType.String, "Question", isRequired: true).Build());
                     registered = true;
                 }
+                agent.RegisterReader(ct, (command, cancel) => DiscordReads.Read(guild, client.CurrentUser.Id, command, cancel));
                 agent.ReportDiscord(ct, monitor ? "Connected · monitoring server" : "Connected");
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { }

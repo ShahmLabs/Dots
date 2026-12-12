@@ -27,7 +27,7 @@ sealed partial class Agent
             if (broker.PendingId != "")
             {
                 string check = command switch { "/health" => "PC health", "/services" => "homelab", _ => "running apps" };
-                db.Add("chat", name, $"You’ve checked {check} on three days in the past week. Want me to ask you daily? I’ll wait for approval each time.",
+                db.Add("chat", name, $"You’ve checked {check} on three days in the past week. Want me to check daily and send you the results?",
                     digest: "review", id: "tip-checks-" + Random(8));
                 offered = true;
             }

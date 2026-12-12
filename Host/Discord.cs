@@ -53,12 +53,13 @@ static class DiscordChannel
         {
             if (!Regex.IsMatch(payload, @"^\d{17,20} (👍|❤️|✅|🎉)$")) return null;
         }
-        else if (!(action == "read" && payload == "" || action == "send" && payload.Length > 0)) return null;
+        else if (!(DiscordReads.Command("/discord " + text) != null || action == "send" && payload.Length > 0)) return null;
         return new("Discord", config[0], text, Store.Hash(config[1]));
     }
 
     public static async Task<string> Run(string root, Change c, string id, CancellationToken ct)
     {
+        if (DiscordReads.Command("/discord " + c.Content) != null) throw new InvalidOperationException();
         if (Preview(root, c.Content) != c) throw new InvalidDataException();
         var config = File.ReadAllLines(Path.Combine(root, "discord.key"));
         if (config[0] != c.Name || Store.Hash(config[1]) != c.Before) throw new InvalidDataException();
@@ -70,8 +71,7 @@ static class DiscordChannel
         var parts = c.Content.Split(' ', 2);
         string payload = parts.Length == 2 ? parts[1].Trim() : "";
         string url = $"https://discord.com/api/v10/channels/{c.Name}/messages";
-        if (parts[0] == "read") url += "?limit=5";
-        else if (parts[0] == "react")
+        if (parts[0] == "react")
         {
             var target = payload.Split(' ');
             url += $"/{target[0]}/reactions/{Uri.EscapeDataString(target[1])}/@me";
@@ -94,15 +94,6 @@ static class DiscordChannel
         response.EnsureSuccessStatusCode();
         if (parts[0] == "react" && (int)response.StatusCode == 204) return "Discord acknowledged the reaction.";
         var data = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
-        if (parts[0] == "read")
-        {
-            var rows = data.EnumerateArray().Take(5).Select(m =>
-            {
-                var value = m.GetProperty("content").GetString() ?? "";
-                return Tools.Sensitive(value) ? "[Hidden]" : $"{m.GetProperty("id").GetString()} · {value[..Math.Min(value.Length, 450)]}";
-            });
-            return "Recent Discord messages\n" + string.Join("\n", rows);
-        }
         if (data.GetProperty("channel_id").GetString() != c.Name || (parts[0] == "send" && data.GetProperty("content").GetString() != payload) ||
             (parts[0] == "poll" && data.GetProperty("poll").GetProperty("question").GetProperty("text").GetString() != payload.Split('|')[0].Trim()))
             throw new InvalidDataException();

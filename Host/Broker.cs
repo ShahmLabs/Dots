@@ -56,6 +56,7 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
     {
         if (text.StartsWith("reminder ")) return "Remind me to " + text[9..];
         if (text.StartsWith("/remember ")) return "Remember " + text[10..];
+        if (DiscordReads.Command(text) is string read) return "Check Discord · " + read;
         if (text == "/outlook") return "Read five recent Outlook inbox senders and subjects";
         if (text.StartsWith("/app ")) return "Check whether " + text[5..] + " is running";
         if (text.StartsWith("/inspect ")) return "Inspect process " + text[9..];
@@ -162,7 +163,7 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         if (c.Before == "internal")
         {
             string effect = c.Kind == "Memory" ? "Adds a fact to local memory. Remove it in Memory." :
-                c.Content.StartsWith("/every ") && ValidSkill(c.Content.Split(' ', 3)[2]) ? "Ask before each check. Cancel future requests in Scheduled." :
+                c.Content.StartsWith("/every ") && ValidSkill(c.Content.Split(' ', 3)[2]) ? "Runs automatically. Cancel future checks in Scheduled." :
                 "Starts a timer on the desktop. Cancel future runs in Scheduled.";
             return new(e.Id, c.Name, $"Proposed by your dot · {e.Id}\n{effect}\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{Describe(c.Content)}", e.Digest);
         }
