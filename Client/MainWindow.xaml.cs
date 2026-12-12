@@ -154,8 +154,42 @@ public partial class MainWindow : Window
     string targetText = "", shownText = "";
     bool finishing;
 
+    readonly System.Collections.Generic.Stack<string> pages = new();
+    void LiveChat()
+    {
+        pages.Clear();
+        Newer.Visibility = Latest.Visibility = Visibility.Collapsed;
+        followChat = true;
+    }
+    async void PageChat(object sender, RoutedEventArgs args)
+    {
+        if (last == null || messages.Count == 0 || !serial.Wait(0)) return;
+        try
+        {
+            if (sender == Latest || sender == Newer && pages.Count <= 1)
+            {
+                LiveChat();
+                Display(last.Chat, last.Draft);
+                return;
+            }
+            string cursor = sender == Older ? messages[0].Id : pages.ElementAt(1);
+            var page = await link.Call(new("history", Id: cursor));
+            if (page.Chat.Length == 0) { Older.Visibility = Visibility.Collapsed; return; }
+            if (sender == Older) pages.Push(cursor); else pages.Pop();
+            reveal.Stop();
+            Newer.Visibility = Latest.Visibility = Visibility.Visible;
+            Older.Visibility = page.Chat.Length == 40 ? Visibility.Visible : Visibility.Collapsed;
+            followChat = false;
+            Paint(page.Chat, "");
+            Chat.ScrollIntoView(sender == Older ? messages.Last() : messages.First());
+        }
+        catch (Exception) { Notice.Text = "Couldn’t load earlier messages."; }
+        finally { serial.Release(); }
+    }
     void Display(Item[] chat, string draft)
     {
+        if (pages.Count != 0) return;
+        Older.Visibility = chat.Length == 40 ? Visibility.Visible : Visibility.Collapsed;
         bool incoming = draft == "" && last != null && chat.LastOrDefault() is { Digest: "answer" } reply &&
             last.Chat.LastOrDefault()?.Id != reply.Id && last.Status is "Queued" or "Investigating" or "Responding";
         if (draft == "" && !incoming)
@@ -234,6 +268,7 @@ public partial class MainWindow : Window
         await serial.WaitAsync();
         try
         {
+            if (q.Op is "pair" or "send" || last == null) LiveChat();
             if (q.Op == "state" && last != null) q = q with { Id = last.Version };
             var s = await link.Call(q, q.Op == "send" ? () => Display((last?.Chat ?? []).Append(new Item("sending", "You   Sending", q.Text, Receipt: "Sent")).ToArray(), "") : null);
             if (s.Unchanged && last != null)

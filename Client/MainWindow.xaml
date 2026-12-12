@@ -196,6 +196,11 @@
       <Button DockPanel.Dock="Right" Content="×" Click="ClearReply" ToolTip="Cancel reply"/>
       <TextBlock Name="Quoted" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#80D8FF"/>
      </DockPanel>
+     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlignment="Center">
+      <Button Name="Older" Visibility="Collapsed" Content="Earlier messages" Click="PageChat"/>
+      <Button Name="Newer" Visibility="Collapsed" Content="Newer messages" Click="PageChat"/>
+      <Button Name="Latest" Visibility="Collapsed" Content="Latest" Click="PageChat"/>
+     </StackPanel>
      <Button DockPanel.Dock="Bottom" Name="Pending" Content="Review changes" Tag="2" Click="Navigate" Visibility="Collapsed"/>
      <Grid>
       <StackPanel Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center">

@@ -91,6 +91,10 @@ using (var a = Start())
     Check(Send("/outlook").Approvals.Length == 0, "Outlook read runs directly");
     Check(Rejected(new("pair", code, "copy")) && Rejected(new("state")), "one-time pairing and unauthorized access");
     Check(a.Handle(new("state", Token: paired.Secret), false).Memory.Length == 1, "paired client synchronized");
+    var synced = a.Handle(new("state", Token: paired.Secret), false).Chat;
+    Check(synced.SequenceEqual(Call().Chat) && synced.Length > 1 &&
+        a.Handle(new("history", Id: synced[^1].Id, Token: paired.Secret), false).Chat.Last().Id == synced[^2].Id &&
+        Rejected(new("history", Id: synced[^1].Id)), "paired history is shared, authenticated and excludes the cursor");
     var botFile = Path.Combine(root, "discord.key");
     const string ids = "123456789012345678 123456789012345678 123456789012345678";
     Check(Call("discord-connect", "invalid", ids).Notice.StartsWith("Check") && !File.Exists(botFile), "reject invalid bot setup before saving");

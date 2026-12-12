@@ -56,7 +56,33 @@ public class Main extends Activity {
         pop.showAsDropDown(anchor);
     }
     void resetReply(){replying=null;replyBar.setVisibility(View.GONE);}
+    final java.util.ArrayList<String> cursors=new java.util.ArrayList<>();
+    JSONArray history;
+    boolean paging;
+    void latest(){
+        history=null;cursors.clear();
+    }
+    void page(boolean earlier,String cursor){
+        if(paging)return;
+        if(!earlier && cursors.size()==1){latest();render();scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));return;}
+        String before=earlier?cursor:cursors.get(cursors.size()-2);
+        paging=true;
+        io.execute(()->{
+            try{
+                JSONArray rows=link.call("history","",before,"",null).getJSONArray("Chat");
+                runOnUiThread(()->{
+                    paging=false;
+                    if(isDestroyed() || !tab.equals("Chat") || !link.paired())return;
+                    if(rows.length()==0){Toast.makeText(this,"Start of conversation",Toast.LENGTH_SHORT).show();return;}
+                    if(earlier)cursors.add(before);else cursors.remove(cursors.size()-1);
+                    history=rows;render();
+                    scroll.post(()->scroll.scrollTo(0,earlier?list.getHeight():0));
+                });
+            }catch(Exception e){runOnUiThread(()->{paging=false;Toast.makeText(this,"Couldn’t load history",Toast.LENGTH_SHORT).show();});}
+        });
+    }
     void draft(String text){
+        if(history!=null)return;
         if(!tab.equals("Chat") || text.isEmpty())return;
         if(stream==null){
             stream=new ReplyBody(this,null);
@@ -73,7 +99,7 @@ public class Main extends Activity {
     String compose="";
     void go(String page){
         if(tab.equals("Chat"))compose=input.getText().toString();
-        resetReply();tab=page;input.setText(page.equals("Chat")?compose:"");input.setSelection(input.length());
+        latest();resetReply();tab=page;input.setText(page.equals("Chat")?compose:"");input.setSelection(input.length());
         scroll.scrollTo(0,0);showPage();render();
         if(tab.equals("Chat"))scroll.post(()->scroll.scrollTo(0,list.getHeight()));
     }
@@ -235,7 +261,7 @@ public class Main extends Activity {
                     .setNegativeButton("Cancel",null).setPositiveButton("Forget",(dialog,which)->{
                     if(waiting)return;
                     Alerts.enable(this,false);alerts.edit().remove("seen").remove("WhatsApp").remove("Outlook").apply();getSystemService(NotificationManager.class).cancelAll();
-                    link.clear();compose="";state=null;online=false;status.setText("Unpaired");render();
+                    latest();link.clear();compose="";state=null;online=false;status.setText("Unpaired");render();
                 }).show());
                 list.addView(forget);
             }else{
@@ -250,7 +276,7 @@ public class Main extends Activity {
             return;
         }
         if(state==null){list.addView(label("Pair with your desktop in Settings.",15,false));return;}
-        JSONArray items=state.optJSONArray(tab);
+        JSONArray items=history!=null && tab.equals("Chat")?history:state.optJSONArray(tab);
         if(items==null)return;
         if(items.length()==0 && tab.equals("Chat")){
             list.setGravity(Gravity.CENTER);
@@ -275,6 +301,10 @@ public class Main extends Activity {
                 default->"No saved memories";
             };
             TextView hint=label(empty,15,false);hint.setTextColor(0xffababab);list.addView(hint);
+        }
+        if(tab.equals("Chat") && online && items.length()==40){
+            String first=items.optJSONObject(0).optString("Id");
+            list.addView(button("Earlier messages",()->page(true,first)));
         }
         for(int i=0;i<items.length();i++){
             JSONObject item=items.optJSONObject(i);
@@ -307,6 +337,12 @@ public class Main extends Activity {
             }
         }
         if(tab.equals("Chat")){
+            if(history!=null){
+                LinearLayout nav=row(0);
+                nav.addView(button("Newer messages",()->page(false,"")));
+                nav.addView(new Space(this),dp(8),1);
+                nav.addView(button("Latest",()->go("Chat")));list.addView(nav);
+            }
             if(state.optJSONArray("Approvals").length()>0)list.addView(button("Review changes",()->go("Approvals")),-2,-2);
             GradientDrawable frame=shape(0xff242424,26);frame.setStroke(dp(1),0xff464646);
             actions.setBackground(frame);actions.setPadding(dp(6),dp(6),dp(6),dp(6));
@@ -333,7 +369,7 @@ public class Main extends Activity {
         boolean chat=op.equals("send");
         if(chat){
             if(sending || !online || text.trim().isEmpty())return;
-            sending=true;
+            latest();sending=true;
         }
         waiting=true;
         String version=op.equals("state") && state!=null && online?state.optString("Version"):"";

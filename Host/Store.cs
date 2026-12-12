@@ -84,11 +84,12 @@ sealed class Store : IDisposable
         if (id == "" || Find(id) is not { Kind: "chat" } original) return "";
         return original.Body[..Math.Min(420, original.Body.Length)];
     }
-    public Item[] Chat()
+    public Item[] Chat(string before = "")
     {
-        var entries = Rows("kind='chat' order by rowid desc limit 40").Reverse().ToArray();
+        const string page = "kind='chat' and ($p0='' or rowid < (select rowid from entries where kind='chat' and id=$p0)) order by rowid desc limit 40";
+        var entries = Rows(page, before).Reverse().ToArray();
         var meta = new Dictionary<string, (string Receipt, string Reaction, string Parent)>();
-        using (var cmd = Command("select id,receipt,reaction,parent from messages where id in (select id from entries where kind='chat' order by rowid desc limit 40)"))
+        using (var cmd = Command("select id,receipt,reaction,parent from messages where id in (select id from entries where " + page + ")", before))
         using (var reader = cmd.ExecuteReader())
             while (reader.Read()) meta[reader.GetString(0)] = (reader.GetString(1), reader.GetString(2), reader.GetString(3));
         long previous = 0;
