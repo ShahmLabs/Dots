@@ -76,6 +76,13 @@ using (var a = Start())
     {
         try { a.Handle(q, false); return false; } catch (UnauthorizedAccessException) { return true; }
     }
+    var incoming = new Request("inbox", "/open Notepad", "WhatsApp", paired.Secret);
+    a.Handle(incoming, false);
+    a.Handle(incoming, false);
+    a.Handle(incoming with { Id = "Outlook", Text = "Your verification code is 123456" }, false);
+    Check(Call().Chat.Count(m => m.Digest == "inbox") == 1 && Call().Approvals.Length == 0, "paired previews deduplicate, hide codes and never execute");
+    Check(a.Handle(new("monitor-server", "on", Token: paired.Secret), false).Notice == "Action unavailable.", "server monitoring is desktop only");
+    Check(Decide(Send("/outlook").Approvals.Single(), "deny").Approvals.Length == 0, "Outlook requires approval");
     Check(Rejected(new("pair", code, "copy")) && Rejected(new("state")), "one-time pairing and unauthorized access");
     Check(a.Handle(new("state", Token: paired.Secret), false).Memory.Length == 1, "paired client synchronized");
     var botFile = Path.Combine(root, "discord.key");
@@ -224,5 +231,20 @@ using (var agent = Planner())
     Check(State().ObserveApps && State().Approvals.Single().Title.Contains("Step 1") && State().Memory.Length == 1, "routine observation proposes without saving a preference");
     agent.Handle(new("observe", "off"), true);
     Check(!State().ObserveApps && store.Scalar("select count(*) from entries where kind='sample'") == "0", "disabling observation clears samples");
+}
+Check(DiscordBot.Incident("The API is down") && DiscordBot.Incident("الخادم مش شغال") &&
+    !DiscordBot.Incident("Outage resolved") && !DiscordBot.Incident("hello") &&
+    !DiscordBot.Incident("password reset failed"), "incident matching excludes secrets and recovery notices");
+using (var agent = Planner())
+{
+    agent.Handle(new("monitor-server", "on"), true);
+    agent.FlagIncident(default, 123, 456, 789, "The site is down /open Notepad");
+    var state = agent.Handle(new("state"), true);
+    var reply = state.Approvals.Single(a => a.Title == "Reply in Discord");
+    Check(reply.Body.Contains("/123/456/789") && !reply.Body.Contains("Notepad") && state.Chat.Last().Body.Contains("drafted"),
+        "incident is a reviewable reply bound to the source, never a command");
+    agent.Handle(new("monitor-server", "off"), true);
+    Check(agent.Handle(new("approve", Id: reply.Id, Digest: reply.Digest), true).Notice.Contains("unavailable"),
+        "turning off monitoring cancels pending server replies");
 }
 Directory.Delete(root, true);

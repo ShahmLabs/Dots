@@ -62,7 +62,7 @@ public final class Alerts extends Service {
             String id=item.optString("Id");
             seen.add(id);
             String kind=item.optString("Digest");
-            if(before==null || before.contains(id) || item.optBoolean("Mine") || kind.equals("ack") || kind.equals("review"))continue;
+            if(before==null || before.contains(id) || item.optBoolean("Mine") || kind.equals("inbox") || kind.equals("ack") || kind.equals("review"))continue;
             int category=request?2:kind.equals("reminder")?1:kind.equals("alert") || item.optString("Title").startsWith("Alert   ")?3:0;
             pending[category]=request?item.optString("Title"):item.optString("Body");
         }

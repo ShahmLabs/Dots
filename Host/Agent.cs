@@ -31,6 +31,29 @@ sealed partial class Agent : IDisposable
         }
         return item with { Detail = detail };
     }
+    bool monitorServer;
+    long nextIncident;
+    Func<Change, CancellationToken, Task<string>>? sendReply;
+
+    public void RegisterReplies(CancellationToken connection, Func<Change, CancellationToken, Task<string>> send)
+    {
+        lock (sync) if (!connection.IsCancellationRequested) sendReply = send;
+    }
+
+    public void FlagIncident(CancellationToken connection, ulong server, ulong channel, ulong message, string body)
+    {
+        lock (sync)
+        {
+            if (connection.IsCancellationRequested || !monitorServer || Now < nextIncident || Refresh() != "") return;
+            var target = $"{server}/{channel}/{message}";
+            if (db.Find("incident-" + message) != null) return;
+            string proposal = broker.Reply(target, DiscordBot.Draft(body), Hash(body));
+            if (!proposal.StartsWith("Review")) return;
+            nextIncident = Now + 120;
+            db.Add("chat", name, $"Possible problem reported on Discord. [Open message](https://discord.com/channels/{target})\n\nI drafted a reply for review.", digest: "review", id: "incident-" + message);
+        }
+    }
+
     volatile string BotState = "Not connected";
     CancellationTokenSource? bot;
     string BotFile => Path.Combine(root, "discord.key");
@@ -42,12 +65,14 @@ sealed partial class Agent : IDisposable
         BotState = gate is "Gaming" or "Resource pressure" ? "Saved · waiting for resources" : "Connecting";
         bot = new();
         var token = bot.Token;
-        _ = Task.Run(() => DiscordBot.Listen(this, binding, token));
+        bool monitor = monitorServer;
+        _ = Task.Run(() => DiscordBot.Listen(this, binding, token, monitor));
     }
     public void StopDiscord()
     {
         lock (sync)
         {
+            sendReply = null;
             bot?.Cancel();
             bot?.Dispose();
             bot = null;
@@ -105,6 +130,7 @@ sealed partial class Agent : IDisposable
         this.observe = observe;
         Directory.CreateDirectory(root);
         db = new(Path.Combine(root, "dots.db"));
+        monitorServer = db.Find("monitor-server")?.Body == "on";
         if (db.Find("observe") is Entry preference) cfg.ObserveApps = preference.Body == "on";
         context = observe();
         stopped = db.Find("stop") != null;
@@ -183,6 +209,19 @@ sealed partial class Agent : IDisposable
                 stopped = false;
                 Refresh();
             }
+            else if (local && q.Op == "monitor-server" && q.Text is "on" or "off")
+            {
+                db.Atomic(() =>
+                {
+                    if (db.Find("monitor-server") is Entry old) db.Remove(old);
+                    db.Add("setting", "Server monitoring", q.Text, id: "monitor-server");
+                    foreach (var pending in db.Rows("kind='approval' or status='Approved'"))
+                        if (Change.Parse(pending).Kind == "Reply") db.Move(pending, "Cancelled");
+                });
+                monitorServer = q.Text == "on";
+                StopDiscord();
+                StartDiscord();
+            }
             else if (local && q.Op == "observe" && q.Text is "on" or "off")
             {
                 db.Atomic(() =>
@@ -241,7 +280,7 @@ sealed partial class Agent : IDisposable
                 {
                     notice = broker.Decide(q);
                     if (db.Scalar("select id from entries where kind='plan' and digest=$p0", q.Id) != "") FollowUp(q.Id);
-                    else if (notice is not ("Request unavailable or changed." or "Approval unavailable." or "Check approved." or "Research approved." or "Discord approved.")) db.Add("chat", name, notice);
+                    else if (notice is not ("Request unavailable or changed." or "Approval unavailable." or "Check approved." or "Research approved." or "Discord approved." or "Reply approved.")) db.Add("chat", name, notice);
                 }
                 else if (q.Op is "toggle" or "cancel" && db.Find(q.Id) is { Kind: "task" or "schedule", Status: "Paused" or "Queued" or "Investigating" or "Recurring" or "Suspended" } job && (q.Op == "cancel" || job.Kind == "schedule"))
                 {
@@ -267,6 +306,15 @@ sealed partial class Agent : IDisposable
                 }
                 else if (q.Op == "react" && db.Find(q.Id) is { Kind: "chat" } && q.Text is "🩷" or "👍" or "👎" or "🦋" or "😂" or "✅" or "❤️" or "🔥" or "🎉" or "👀")
                     db.Run("insert into messages(id,parent,receipt,reaction) values($p0,'','',$p1) on conflict(id) do update set reaction=case when reaction=$p1 then '' else $p1 end", q.Id, q.Text);
+                else if (!local && q.Op == "inbox" && q.Id is "WhatsApp" or "Outlook")
+                {
+                    if (q.Text.Length is > 0 and <= 480 && !Inbox.Private(q.Text))
+                    {
+                        var id = "inbox-" + Hash($"{DateTime.Today:yyyyMMdd}|{q.Id}|{q.Text}")[..24];
+                        if (db.Find(id) == null) db.Add("chat", q.Id, $"{q.Id} · {q.Text}", digest: "inbox", id: id);
+                    }
+                    return new(Status, [], [], [], [], [], Unchanged: true);
+                }
                 else if (q.Op == "send")
                 {
                     if (q.Id != "" && db.Find(q.Id) is not { Kind: "chat" }) notice = "That message is no longer available.";
@@ -283,12 +331,12 @@ sealed partial class Agent : IDisposable
                 local ? db.Recent("device") : [], notice, secret, context.Quiet || gate != "", name, instructions, model,
                 db.Rows("kind='schedule' or (status='Queued' and due>$p0) order by due", Now)
                     .Select(e => new Item(e.Id, (e.Status == "Suspended" ? "Paused" : e.Status == "Recurring" ? $"Every {e.Digest} min" : "Once") + " · " +
-                        DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime.ToString("g"), Broker.Describe(e.Body))).ToArray(), version, draft, DiscordStatus: BotState, ObserveApps: local && cfg.ObserveApps);
+                        DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime.ToString("g"), Broker.Describe(e.Body))).ToArray(), version, draft, DiscordStatus: BotState, ObserveApps: local && cfg.ObserveApps, MonitorServer: local && monitorServer);
         }
     }
 
     const string Help = """
-        /health   /processes   /inspect PID   /services   /windows   /focus PID
+        /outlook   /health   /processes   /inspect PID   /services   /windows   /focus PID
         /remember text   /note name text   /undo operation-id
         /skill name /health   /run name   /in minutes /health
         /every minutes /health   /in minutes reminder text
@@ -337,6 +385,7 @@ sealed partial class Agent : IDisposable
                 if (schedules.Length >= 12 || schedules.Any(x => x.Body == action && x.Digest == minutes.ToString())) return "Duplicate or full schedule.";
                 db.Add("schedule", "Recurring", action, v[0] == "/watch" ? Now : Now + minutes * 60, minutes.ToString());
                 return "Scheduled.";
+            case "/outlook":
             case "/open":
             case "/discord":
             case "/research": return broker.Suggest(text);
@@ -451,7 +500,7 @@ sealed partial class Agent : IDisposable
                 }
             });
             string memory = db.Recall(job.Body);
-            var history = db.Rows("kind='chat' and digest<>'ack' order by rowid desc limit 9").Skip(1)
+            var history = db.Rows("kind='chat' and digest not in ('ack','inbox') order by rowid desc limit 9").Skip(1)
                 .Where(i => !Tools.Sensitive(i.Body)).Reverse().Select(i => i.Display()).ToArray();
             if (parent != "" && !Tools.Sensitive(parent)) memory += "\nQuoted message: " + parent;
             var snapshot = context;
@@ -473,6 +522,7 @@ sealed partial class Agent : IDisposable
                 {
                     { Kind: "Check" } check => check.Content switch
                     {
+                        "/outlook" => await Inbox.Outlook(ct),
                         "/health" => Tools.Health(snapshot),
                         "/processes" => Tools.Processes(),
                         "/windows" => Tools.Windows(),
@@ -481,6 +531,7 @@ sealed partial class Agent : IDisposable
                         var s when s.StartsWith("/inspect ") => await Tools.Inspect(int.Parse(s[9..]), ct),
                         _ => throw new InvalidDataException()
                     },
+                    { Kind: "Reply" } reply when monitorServer && sendReply is { } send => await send(reply, ct),
                     { Kind: "Research" } query => await Research.Search(query.Content, ct),
                     { Kind: "Discord" } action => await DiscordChannel.Run(root, action, job.Id, ct),
                     _ => throw new InvalidDataException()
@@ -491,6 +542,7 @@ sealed partial class Agent : IDisposable
                 _ => await Tools.Ask(cfg, job.Body, memory, history, name, instructions, snapshot,
                     Selected, command => suggestion = command, ct, progress: part => { lock (sync) if (!ct.IsCancellationRequested) draft = part; })
             };
+            if (answer.StartsWith("Open classic Outlook on this desktop")) status = "Unavailable";
             if (job.Status == "Approved" && (ct.IsCancellationRequested || string.IsNullOrWhiteSpace(answer) ||
                 answer.StartsWith("I couldn't find a Wikipedia article") || answer == "Invalid application name.")) status = "Failed";
             if (answer.StartsWith("AWAC unavailable") || answer.StartsWith("Inference is off")) status = "Unavailable";
@@ -525,6 +577,7 @@ sealed partial class Agent : IDisposable
                     }
                     db.Move(job, status);
                     if (answer != "") db.Add("chat", name, answer, digest:
+                        job.Status == "Approved" && Change.Parse(job).Content == "/outlook" ? "inbox" :
                         suggestion != "" && answer.StartsWith("Review") ? "review" : review || watch ? "alert" :
                         job.Body.StartsWith("Reminder · ") ? "reminder" : "");
                     if (job.Status == "Approved") FollowUp(job.Id, answer);

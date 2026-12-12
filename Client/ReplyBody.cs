@@ -33,7 +33,7 @@ public sealed class ReplyBody : StackPanel
         {
             Children.Clear();
             if (e.NewValue is not Item message) return;
-            if (!message.Mine)
+            if (!message.Mine && message.Digest != "inbox")
             {
                 try { Render(this, Markdown.Parse(message.Body, MarkdownStyle)); }
                 catch (Exception) { Children.Clear(); }

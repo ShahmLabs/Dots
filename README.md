@@ -16,6 +16,14 @@ Routine monitoring and chat continue in the background. Dots can suggest next st
 
 On the desktop, **Settings → Notice app routines** samples the active foreground process name at most once a minute. It keeps one encrypted sample per app and hour each day and suggests a routine after three days in the same hour. No window titles, screen contents or keystrokes are collected. Turning it off removes samples. Existing chats, approvals and saved memories are separate. The desktop setting persists across restarts.
 
+## Connected apps
+
+On Android, open Settings → Connected apps → Notification access. Android grants one broad notification permission. Dots checks the source package first, then forwards previews only from WhatsApp, WhatsApp Business or Outlook if their individual switches are on. Both switches default off. Turn off access in Android Settings to revoke it. Only new previews while the paired desktop is reachable and available are supported. Android or the source app can hide content. Code and sensitive-text filtering is best effort. Previews appear as plain text in paired chats and stay out of automatic model history. Explicit replies can include the quoted text. Sharing text to Dots opens an editable draft. Neither feature sends messages through these apps.
+
+On Windows, choose **+ → Recent Outlook mail** or ask about email. After approval Dots reads up to five recent inbox senders and subjects from running classic Outlook, without reading bodies or changing read status. For new Outlook, pair an Android device with Outlook notifications enabled.
+
+In **Settings → Discord**, Watch for server problems needs Message Content Intent enabled on your Discord application. It checks new messages and embed text in accessible channels of the configured server using local English and Arabic incident patterns. It skips likely secrets and recoveries, limits alerts to one every two minutes and does not backfill history. It stores the message link, a hash and a proposed reply. Review the linked message before approving. On approval, Dots checks the original again and replies there with mentions disabled. Turning monitoring off cancels its pending replies. Ordinary messages cannot issue commands.
+
 ## Configuration and devices
 
 The host reads Data\settings.json on startup. Copy settings.example.json there if needed. An empty Listen disables network access. The development PC uses 127.0.0.1 for the emulator. With that emulator running, reconnect the bridge after reboot with `adb -s emulator-5584 reverse tcp:47821 tcp:47821`.

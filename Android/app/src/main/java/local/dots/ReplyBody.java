@@ -43,7 +43,7 @@ final class ReplyBody extends LinearLayout {
         t.setOnLongClickListener(menu);
         return t;
     }
-    void show(String body,boolean mine,String quote){
+    void show(String body,boolean mine,String quote,boolean plain){
         removeAllViews();
         setBackground(app.shape(mine?0xff00a8f2:0xff2b2b2b,19));
         if(!quote.isEmpty()){
@@ -53,7 +53,7 @@ final class ReplyBody extends LinearLayout {
             addView(original);
         }
         int initial=getChildCount();
-        if(!mine){
+        if(!mine && !plain){
             try{blocks(this,markdown.parse(body),0);}
             catch(RuntimeException | StackOverflowError error){removeViews(initial,getChildCount()-initial);}
         }

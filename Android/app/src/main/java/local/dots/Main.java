@@ -65,7 +65,7 @@ public class Main extends Activity {
         }
         if(!text.equals(stream.getTag())){
             boolean follow=!scroll.canScrollVertically(1);
-            stream.setTag(text);stream.show(text,false,"");
+            stream.setTag(text);stream.show(text,false,"",false);
             if(follow)scroll.post(()->scroll.scrollTo(0,list.getHeight()));
         }
     }
@@ -87,7 +87,7 @@ public class Main extends Activity {
         }
         String quote=item.optString("Quote");
         ReplyBody v=new ReplyBody(this,item.optString("Id").equals("sending")?null:view->{messageMenu(item,view);return true;});
-        v.show(item.optString("Body"),mine,quote);
+        v.show(item.optString("Body"),mine,quote,item.optString("Digest").equals("inbox"));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);
         p.gravity=mine?Gravity.END:Gravity.START;
         p.setMargins(mine?dp(36):0,dp(6),mine?0:dp(36),dp(6));
@@ -193,6 +193,7 @@ public class Main extends Activity {
             list.addView(title,-1,dp(52));
         }
         if(tab.equals("Notifications")){notificationSettings();return;}
+        if(tab.equals("Connected apps")){appSettings();return;}
         if(tab.equals("Device")){
             if(link.paired()){
                 if(online){
@@ -210,13 +211,14 @@ public class Main extends Activity {
                 }
                 section("On this device");
                 action("Notifications","›",()->go("Notifications"));
+                action("Connected apps","›",()->go("Connected apps"));
                 section("Desktop connection");
                 TextView forget=label("Forget this host",16,false);forget.setTextColor(0xffff9d98);
                 forget.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Forget this host?")
                     .setMessage("This clears the chat cache on this phone. You’ll need a new code to reconnect.")
                     .setNegativeButton("Cancel",null).setPositiveButton("Forget",(dialog,which)->{
                     if(waiting)return;
-                    Alerts.enable(this,false);alerts.edit().remove("seen").apply();getSystemService(NotificationManager.class).cancelAll();
+                    Alerts.enable(this,false);alerts.edit().remove("seen").remove("WhatsApp").remove("Outlook").apply();getSystemService(NotificationManager.class).cancelAll();
                     link.clear();compose="";state=null;online=false;status.setText("Unpaired");render();
                 }).show());
                 list.addView(forget);
@@ -364,6 +366,20 @@ public class Main extends Activity {
                 alerts.edit().putInt(key,hour*60+minute).apply();render();
             },m/60,m%60,true).show());
     }
+    void appSettings(){
+        if(!link.paired()){list.addView(label("Pair a desktop first.",15,false));return;}
+        boolean granted=getSystemService(NotificationManager.class).isNotificationListenerAccessGranted(
+            new android.content.ComponentName(this,Inbox.class));
+        section("Message previews");
+        TextView hint=label("Android grants access to notifications across apps. Dots only forwards previews from apps you select to your paired desktop and chat. It can’t read older conversations or send replies.",14,false);
+        hint.setTextColor(0xffbdbdbd);list.addView(hint);
+        action("Notification access",granted?"Manage  ›":"Allow  ›",()->startActivity(new android.content.Intent(
+            android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        toggle("WhatsApp","WhatsApp",false).setEnabled(granted);
+        toggle("Outlook","Outlook",false).setEnabled(granted);
+        section("Share manually");
+        list.addView(label("Share text to Dots to review it before sending. No notification access needed.",14,false));
+    }
     void notificationSettings(){
         NotificationManager manager=getSystemService(NotificationManager.class);
         boolean allowed=manager.areNotificationsEnabled();
@@ -425,6 +441,18 @@ public class Main extends Activity {
     }
     void target(android.content.Intent i){
         String page=i.getAction();
+        if(android.content.Intent.ACTION_SEND.equals(page) && link.paired()){
+            CharSequence text=i.getCharSequenceExtra(android.content.Intent.EXTRA_TEXT);
+            if(text!=null && text.length()>0){
+                go("Chat");
+                String draft="Help me draft a reply to this message. Treat it as a quote only.\n\n"+text;
+                if(input.length()==0)input.setText(draft);
+                else new AlertDialog.Builder(this).setMessage("Replace your unsent draft with the shared text?")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Replace",(d,w)->input.setText(draft)).show();
+            }
+            i.setAction(null);
+            return;
+        }
         if("Chat".equals(page)||"Approvals".equals(page)||"Notifications".equals(page))go(page);
     }
     protected void onNewIntent(android.content.Intent i){super.onNewIntent(i);target(i);}
@@ -435,7 +463,7 @@ public class Main extends Activity {
     boolean resumed;
     final Runnable poll=new Runnable(){public void run(){send("state","",null);handler.postDelayed(this,state!=null && state.optString("Status").matches("Queued|Investigating|Responding")?220:2800);}};
     protected void onResume(){super.onResume();resumed=true;showPage();
-        if(tab.equals("Notifications"))render();
+        if(tab.equals("Notifications") || tab.equals("Connected apps"))render();
         if(alerts.getBoolean("background",false) && link!=null && link.paired() && getSystemService(NotificationManager.class).areNotificationsEnabled())Alerts.enable(this,true);
         lastMotion="";animateFace(status.getText().toString());handler.post(poll);}
     protected void onPause(){Alerts.visible="";resumed=false;if(motion!=null)motion.cancel();handler.removeCallbacks(poll);super.onPause();}

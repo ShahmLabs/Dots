@@ -202,7 +202,8 @@ public partial class MainWindow : Window
             BotStatus.Text = s.DiscordStatus;
             bool configured = s.DiscordStatus != "Not connected";
             BotSetup.Visibility = configured ? Visibility.Collapsed : Visibility.Visible;
-            DisconnectBot.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
+            MonitorServer.IsChecked = s.MonitorServer;
+            ServerSettings.Visibility = DisconnectBot.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
             Mode.Text = link.Remote ? "Paired to desktop" : "Local desktop";
             Stop.Content = s.Status == "Stopped" && !link.Remote ? "\uE768" : "\uE71A";
             Stop.ToolTip = s.Status == "Stopped" && !link.Remote ? "Resume" : "Emergency stop";
@@ -257,7 +258,7 @@ public partial class MainWindow : Window
                 }
             }
             if (s.Quiet) reader?.SpeakAsyncCancelAll();
-            else if (Speak.IsChecked == true && last != null && newest is { Mine: false } && newest.Id != last.Chat.LastOrDefault()?.Id && IsActive)
+            else if (Speak.IsChecked == true && newest?.Digest != "inbox" && last != null && newest is { Mine: false } && newest.Id != last.Chat.LastOrDefault()?.Id && IsActive)
             {
                 try { reader ??= new(); reader.SpeakAsync(ReplyBody.PlainText(newest.Body)); }
                 catch (Exception) { Speak.IsChecked = false; Notice.Text = "Local speech unavailable."; }
@@ -296,6 +297,11 @@ public partial class MainWindow : Window
         finally { sending = false; }
     }
     void MessageKey(object sender, KeyEventArgs e) { if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None) { e.Handled = true; SendClick(sender, e); } }
+    async void MonitoringClick(object sender, RoutedEventArgs e)
+    {
+        if (!await Call(new("monitor-server", MonitorServer.IsChecked == true ? "on" : "off")))
+            MonitorServer.IsChecked = last?.MonitorServer == true;
+    }
     async void ObservationClick(object sender, RoutedEventArgs e)
     {
         if (!await Call(new("observe", ObserveApps.IsChecked == true ? "on" : "off")))

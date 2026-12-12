@@ -56,6 +56,7 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
     {
         if (text.StartsWith("reminder ")) return "Remind me to " + text[9..];
         if (text.StartsWith("/remember ")) return "Remember " + text[10..];
+        if (text == "/outlook") return "Read five recent Outlook inbox senders and subjects";
         if (text.StartsWith("/app ")) return "Check whether " + text[5..] + " is running";
         if (text.StartsWith("/inspect ")) return "Inspect process " + text[9..];
         if (text.StartsWith("/note ")) return "Create note " + text[6..].Split(' ')[0] + (text.EndsWith(" {result}") ? " from the previous result" : "");
@@ -71,7 +72,7 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
     {
         PendingId = "";
         if (Tools.Sensitive(command)) return "I can’t propose that with sensitive text.";
-        if (ValidSkill(command) || command == "/windows" || Regex.IsMatch(command, @"^/app [\p{L}\p{N} ._+-]{1,60}$") ||
+        if (ValidSkill(command) || command is "/windows" or "/outlook" || Regex.IsMatch(command, @"^/app [\p{L}\p{N} ._+-]{1,60}$") ||
             command.StartsWith("/inspect ") && int.TryParse(command[9..], out int pid) && pid > 0)
             return Queue(new("Check", Describe(command), command, "local"));
         if (command.StartsWith("/open "))
@@ -95,6 +96,7 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
             return Queue(new("Schedule", "Schedule work", command, "internal"));
         return "I couldn't validate the suggested command. Try /help.";
     }
+    public string Reply(string target, string reply, string hash) => Queue(new("Reply", target, reply, hash));
     string Queue(Change c)
     {
         if (db.Scalar("select count(*) from entries where kind='approval'") == "16") return "Too many pending changes.";
@@ -109,6 +111,8 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
     {
         var c = Change.Parse(e);
         bool add = c.Before == "absent";
+        if (c.Kind == "Reply")
+            return new(e.Id, "Reply in Discord", $"Public reply to https://discord.com/channels/{c.Name}\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest);
         if (c.Kind == "Check")
             return new(e.Id, c.Name, $"Read once and show the results in your paired chats.\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}", e.Digest);
         if (c.Kind == "Open")
@@ -147,7 +151,7 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         var c = Change.Parse(e);
         if (req.Op != "approve" || c.Digest(e.Id, e.Due) != req.Digest || e.Due <= Now || !allowed())
             return "Approval unavailable.";
-        if (c.Kind is "Research" or "Discord" or "Check")
+        if (c.Kind is "Research" or "Discord" or "Check" or "Reply")
         {
             if (c.Kind == "Discord" && DiscordChannel.Preview(root, c.Content) != c) { db.Move(e, "Invalidated"); return "Discord connection changed."; }
             db.Move(e, "Approved");

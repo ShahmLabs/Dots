@@ -9,7 +9,20 @@ static class DiscordBot
     public static bool Accept(ulong owner, ulong guild, ulong author, ulong sourceGuild, bool bot)
         => !bot && owner != 0 && guild != 0 && owner == author && guild == sourceGuild;
 
-    public static async Task Listen(Agent agent, string[] config, CancellationToken ct)
+    static readonly Regex Problem = new(@"\b(outage|unreachable|unavailable|offline|crash(?:ed|ing)?|broken|failed|failing|failure|critical|timed? out|not working|(?:server|service|site|app|api|website|bot|database) (?:is )?down|5(?:00|02|03|04) error)\b|متعطل|مش شغال|عطل|توقف عن العمل", RegexOptions.IgnoreCase);
+    static string Body(IMessage message) => string.Join("\n", new[] { message.Content }.Concat(
+        message.Embeds.SelectMany(e => new[] { e.Title, e.Description }.Concat(e.Fields.Select(f => f.Value))))).Trim();
+
+    public static bool Incident(string body) => body.Length is > 0 and <= 4000 && Problem.IsMatch(body) &&
+        !Regex.IsMatch(body, @"(?i)\b(resolved|fixed|recovered|back online|no longer|false alarm|test alert|zero failures)\b") && !Tools.Sensitive(body);
+
+    public static string Draft(string body) =>
+        Regex.IsMatch(body, @"[\u0600-\u06FF]") ? "هل المشكلة ما زالت مستمرة؟ أي خدمة تأثرت ومتى بدأت؟" :
+        Regex.IsMatch(body, @"(?i)\b(crash|crashed|crashing|broken|not working)\b") ?
+        "Is this still happening? What were you trying to do just before it stopped working?" :
+        "Is this still affecting anyone? Which service is affected, and when did it start?";
+
+    public static async Task Listen(Agent agent, string[] config, CancellationToken ct, bool monitor)
     {
         if (!ulong.TryParse(config[0], out var channel) || !ulong.TryParse(config[2], out var guildId) ||
            !ulong.TryParse(config[3], out var owner)) { agent.ReportDiscord(ct, "Check bot setup"); return; }
@@ -18,7 +31,7 @@ static class DiscordBot
         agent.ReportDiscord(ct, "Connecting");
         using var client = new DiscordSocketClient(new DiscordSocketConfig
         {
-            GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMessages,
+            GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | (monitor ? GatewayIntents.MessageContent : 0),
             MessageCacheSize = 0,
             AlwaysDownloadUsers = false
         });
@@ -57,19 +70,41 @@ static class DiscordBot
                             .AddOption("message", ApplicationCommandOptionType.String, "Question", isRequired: true).Build());
                     registered = true;
                 }
-                agent.ReportDiscord(ct, "Connected");
+                agent.ReportDiscord(ct, monitor ? "Connected · monitoring server" : "Connected");
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
             catch (Exception) { agent.ReportDiscord(ct, "Check bot permissions"); }
         }
         client.JoinedGuild += guild => { if (guild.GetTextChannel(channel) != null) _ = Register(); return Task.CompletedTask; };
         client.Disconnected += _ => { agent.ReportDiscord(ct, "Disconnected"); return Task.CompletedTask; };
+        agent.RegisterReplies(ct, async (change, cancel) =>
+        {
+            var ids = change.Name.Split('/');
+            if (!registered || ct.IsCancellationRequested || ids[0] != guildId.ToString() ||
+                client.GetChannel(ulong.Parse(ids[1])) is not SocketGuildChannel source || source.Guild.Id != guildId ||
+                source is not IMessageChannel room) throw new InvalidOperationException();
+            var opts = new RequestOptions { CancelToken = cancel };
+            var original = await room.GetMessageAsync(ulong.Parse(ids[2]), CacheMode.AllowDownload, opts);
+            if (original == null || Store.Hash(Body(original)) != change.Before || ct.IsCancellationRequested || !agent.Allowed)
+                throw new InvalidOperationException();
+            var sent = await room.SendMessageAsync(change.Content, options: opts, allowedMentions: AllowedMentions.None,
+                messageReference: new MessageReference(original.Id, failIfNotExists: true));
+            if (sent.Channel.Id != room.Id || sent.Content != change.Content) throw new InvalidDataException();
+            return $"[Discord confirmed the reply](https://discord.com/channels/{guildId}/{room.Id}/{sent.Id}).";
+        });
         client.MessageReceived += message =>
         {
             if (!registered || ct.IsCancellationRequested || message.Channel is not SocketGuildChannel room ||
-                !Accept(owner, guildId, message.Author.Id, room.Guild.Id, message.Author.IsBot)) return Task.CompletedTask;
+                room.Guild.Id != guildId || message.Author.Id == client.CurrentUser.Id) return Task.CompletedTask;
             string mention = $@"<@!?{client.CurrentUser.Id}>";
-            if (!Regex.IsMatch(message.Content, mention) || !agent.Allowed) return Task.CompletedTask;
+            if (!Regex.IsMatch(message.Content, mention) || !Accept(owner, guildId, message.Author.Id, room.Guild.Id, message.Author.IsBot))
+            {
+                if (!monitor) return Task.CompletedTask;
+                var body = Body(message);
+                if (Incident(body)) agent.FlagIncident(ct, guildId, room.Id, message.Id, body);
+                return Task.CompletedTask;
+            }
+            if (!agent.Allowed) return Task.CompletedTask;
             return Dispatch(Regex.Replace(message.Content, mention, "").Trim(), false,
                 answer => message.Channel.SendMessageAsync(answer, allowedMentions: AllowedMentions.None, messageReference: new MessageReference(message.Id)));
         };
