@@ -247,6 +247,10 @@ public partial class MainWindow : Window
         if (sender is Border { DataContext: Item item } && item.Reaction != "")
             await Call(new("react", item.Reaction, item.Id));
     }
+    void ReferenceChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is Item item) Emoji.Reference((TextBlock)sender, item.Quote);
+    }
     void ReferenceClick(object sender, MouseButtonEventArgs e)
     {
         if (sender is not TextBlock { DataContext: Item item }) return;
@@ -288,7 +292,7 @@ public partial class MainWindow : Window
             b.Click += (_, _) => { menu.IsOpen = false; action(); };
             panel.Children.Add(b);
         }
-        Option("\uE97A", "Reply", () => { replying = item.Id; Quoted.Text = "↩  " + item.Preview; ReplyBar.Visibility = Visibility.Visible; Input.Focus(); });
+        Option("\uE97A", "Reply", () => { replying = item.Id; Emoji.Reference(Quoted, item.Preview); ReplyBar.Visibility = Visibility.Visible; Input.Focus(); });
         Option("\uE8C8", "Copy", () => { try { Clipboard.SetText(item.Body); } catch (COMException) { Notice.Text = "Clipboard is busy."; } });
         menu.IsOpen = true;
     }

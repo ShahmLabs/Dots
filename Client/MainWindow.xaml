@@ -221,7 +221,7 @@
           <Border x:Name="Bubble" Padding="14,9" Background="#2B2B2B" CornerRadius="18" ToolTip="{Binding Title}" MouseRightButtonUp="MessageMenu">
            <StackPanel>
             <TextBlock Name="QuoteBox" Margin="0,0,0,4" Foreground="#E2FFFFFF" MaxWidth="265" HorizontalAlignment="Left"
-                       TextTrimming="CharacterEllipsis" FontSize="12" Cursor="Hand" MouseLeftButtonUp="ReferenceClick"><Run Text="↩  "/><Run Text="{Binding Quote, Mode=OneWay}"/></TextBlock>
+                       TextTrimming="CharacterEllipsis" FontSize="12" Cursor="Hand" MouseLeftButtonUp="ReferenceClick" DataContextChanged="ReferenceChanged"/>
             <local:ReplyBody/>
            </StackPanel>
           </Border>

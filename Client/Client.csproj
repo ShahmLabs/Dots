@@ -8,11 +8,11 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>Dots</AssemblyName>
-    <Version>0.5.14</Version>
+    <Version>0.5.15</Version>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Protocol.cs" />
-    <Resource Include="Reactions/*.png"/>
+    <EmbeddedResource Include="Twemoji.zip" LogicalName="Twemoji.zip"/>
     <Resource Include="../Dots.ico" Link="Dots.ico" />
   </ItemGroup>
   <ItemGroup>

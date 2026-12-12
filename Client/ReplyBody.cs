@@ -42,10 +42,12 @@ public sealed class ReplyBody : StackPanel
         };
     }
 
-    static TextBlock Text(string value = "") => new()
+    static TextBlock Text(string value = "")
     {
-        Text = value, FontSize = 14.5, LineHeight = 21, TextWrapping = TextWrapping.Wrap, Foreground = Brushes.WhiteSmoke
-    };
+        var text = new TextBlock { FontSize = 14.5, LineHeight = 21, TextWrapping = TextWrapping.Wrap, Foreground = Brushes.WhiteSmoke };
+        Emoji.Append(text.Inlines, value);
+        return text;
+    }
 
     static void Format(InlineCollection target, I.ContainerInline? source)
     {
@@ -54,10 +56,12 @@ public sealed class ReplyBody : StackPanel
         {
             switch (node)
             {
-                case I.LiteralInline literal: target.Add(new Run(literal.Content.ToString())); break;
+                case I.LiteralInline literal: Emoji.Append(target, literal.Content.ToString()); break;
                 case I.LineBreakInline: target.Add(new LineBreak()); break;
                 case I.CodeInline code:
-                    target.Add(new Run(code.Content) { FontFamily = Mono, FontSize = 13.5, Foreground = Accent, Background = Surface });
+                    var inlineCode = new Span { FontFamily = Mono, FontSize = 13.5, Foreground = Accent, Background = Surface };
+                    Emoji.Append(inlineCode.Inlines, code.Content, 16);
+                    target.Add(inlineCode);
                     break;
                 case I.EmphasisInline emphasis:
                     var span = new Span();

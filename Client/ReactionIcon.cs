@@ -1,8 +1,5 @@
-using System;
-using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace Dots;
 
@@ -18,10 +15,5 @@ public sealed class ReactionIcon : Image
         };
     }
 
-    internal void Show(string symbol)
-    {
-        if (symbol.Length == 0) { Source = null; return; }
-        string code = char.ConvertToUtf32(symbol, 0).ToString("x");
-        Source = new BitmapImage(new Uri($"pack://application:,,,/Reactions/{code}.png"));
-    }
+    internal void Show(string symbol) => Source = Emoji.Find(symbol);
 }

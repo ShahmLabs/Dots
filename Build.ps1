@@ -8,7 +8,8 @@ dotnet run --project Checks -c Release | Tee-Object -FilePath "$release\checks.t
 if ($LASTEXITCODE) { throw 'Checks failed' }
 foreach ($project in 'Host','Client') {
     $folder = if ($project -eq 'Host') {'Desktop'} else {'Windows'}
-    dotnet publish $project "-p:Version=$version" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o "$release\$folder"
+    $buildVersion = if ($project -eq 'Client') { ([xml](Get-Content Client/Client.csproj -Raw)).Project.PropertyGroup.Version } else { $version }
+    dotnet publish $project "-p:Version=$buildVersion" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o "$release\$folder"
     if ($LASTEXITCODE) { throw "$project publish failed" }
 }
 & $Gradle -p Android --max-workers=2 assembleDebug

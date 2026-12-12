@@ -72,7 +72,7 @@ Run Windhawk.ps1 only to generate a review copy of your local Dynamic Island for
 
 Use Settings → Connected devices → Back up local data for a same-user database snapshot. Copy Notes and Skills separately. Stop the host before changing versions or restoring files. Pause work, exit the client and stop Dots.Host in Task Manager. Keep the old Data folder intact. Create a new Data folder and copy a backup into it as dots.db, plus the desired settings, Notes and Skills. Backups cancel queued work and invalidate device pairings and pending approvals. Pair again. To roll back, stop the new version and use the earlier binaries with the preserved profile. Never merge database sidecar files across versions.
 
-Windows reactions use [Twemoji](https://github.com/jdecked/twemoji) graphics by Twitter and other contributors under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Windows messages and reactions use [Twemoji 17.0.3](https://github.com/jdecked/twemoji/releases/tag/v17.0.3) graphics by Twitter and other contributors under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Windows updates
 
