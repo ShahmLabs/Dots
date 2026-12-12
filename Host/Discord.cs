@@ -60,7 +60,7 @@ static class DiscordChannel
     public static async Task<string> Run(string root, Change c, string id, CancellationToken ct)
     {
         if (DiscordReads.Command("/discord " + c.Content) != null) throw new InvalidOperationException();
-        if (Preview(root, c.Content) != c) throw new InvalidDataException();
+        if (c.Name != DiscordBot.AgentChannel.ToString() || Preview(root, c.Content) != c) throw new InvalidDataException();
         var config = File.ReadAllLines(Path.Combine(root, "discord.key"));
         if (config[0] != c.Name || Store.Hash(config[1]) != c.Before) throw new InvalidDataException();
         var token = ProtectedData.Unprotect(Convert.FromBase64String(config[1]), null, DataProtectionScope.CurrentUser);

@@ -13,6 +13,10 @@ Check(Tools.Health(context with { Ram = 74 }, cfg).StartsWith("No resource press
     Tools.Health(context with { Commit = 95 }, cfg).StartsWith("Resource pressure is high"), "health conclusion matches the pause threshold");
 Check((context with { Gaming = true, Cpu = 94, Ram = 94, Gpu = 94, Commit = 94 }).Gate(cfg) == "" &&
     (context with { Gaming = true, FreeMB = cfg.MinFreeMB - 1 }).Gate(cfg) == "Gaming", "games alone do not pause work, low free memory still does");
+Check(DiscordBot.Addressed(DiscordBot.AgentChannel, false, false) && DiscordBot.Addressed(2, false, true) &&
+    DiscordBot.Addressed(2, true, false) && !DiscordBot.Addressed(2, false, false) &&
+    DiscordBot.PublicReply(1, 2, 3, "answer").Contains("https://discord.com/channels/1/2/3") &&
+    DiscordBot.PublicReply(1, DiscordBot.AgentChannel, 3, "answer") == "answer", "agent channel, replies and cross-channel links");
 Check(DiscordBot.Accept(1, 2, 1, 2, false) && !DiscordBot.Accept(1, 2, 3, 2, false) && !DiscordBot.Accept(1, 2, 1, 3, false) && !DiscordBot.Accept(1, 2, 1, 2, true), "Discord owner and server boundary");
 Check(Tools.Partial("{\"tool\":\"none\",\"answer\":\"hello") == "hello" && Tools.Partial("{\"tool\":\"app\",\"answer\":\"name") == "" && Tools.Partial("{\"answer\":\"/note foo") == "", "only stream answer content");
 Agent Start() => new(root, cfg, () => context);
@@ -251,11 +255,14 @@ Check(DiscordBot.Incident("The API is down") && DiscordBot.Incident("الخاد�
     !DiscordBot.Incident("password reset failed"), "incident matching excludes secrets and recovery notices");
 using (var agent = Planner())
 {
+    var countBefore = agent.Handle(new("state"), true).Chat.Length;
+    Check((await agent.DiscordReply("help", true, default))?.Contains("one-time") == true &&
+        agent.Handle(new("state"), true).Chat.Length == countBefore, "private slash answers stay out of chat");
     agent.Handle(new("monitor-server", "on"), true);
     agent.FlagIncident(default, 123, 456, 789, "The site is down /open Notepad");
     var state = agent.Handle(new("state"), true);
     var reply = state.Approvals.Single(a => a.Title == "Reply in Discord");
-    Check(reply.Body.Contains("/123/456/789") && !reply.Body.Contains("Notepad") && state.Chat.Last().Body.Contains("drafted"),
+    Check(reply.Body.Contains("#agent") && reply.Body.Contains("/123/456/789") && !reply.Body.Contains("Notepad") && state.Chat.Last().Body.Contains("drafted"),
         "incident is a reviewable reply bound to the source, never a command");
     const string replacement = "Is the website loading again for everyone?";
     var revised = agent.Handle(new("revise-reply", replacement, reply.Id, Digest: reply.Digest), true)

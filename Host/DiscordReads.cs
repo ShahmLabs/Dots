@@ -18,7 +18,7 @@ static class DiscordReads
         return Regex.IsMatch(text, @"(?i)\b(recent|latest|messages|unread)\b") ? "read" : null;
     }
 
-    public static async Task<string> Read(SocketGuild guild, ulong self, string command, CancellationToken ct)
+    public static async Task<string> Read(SocketGuild guild, ulong self, string command, CancellationToken ct, bool linksOnly)
     {
         var rooms = guild.TextChannels.Concat(guild.ThreadChannels)
             .DistinctBy(r => r.Id).Where(r => {
@@ -27,6 +27,7 @@ static class DiscordReads
             }).ToArray();
         if (command.StartsWith("read #")) rooms = rooms.Where(r => r.Name.Equals(command[6..], StringComparison.OrdinalIgnoreCase)).ToArray();
         if (rooms.Length == 0) return "I couldn’t find a matching channel with readable history. Can you check my channel access?";
+        if (command == "channels" && linksOnly) return $"I can read {rooms.Length} channels and threads. Use `/dots channels` to see the list privately.";
         if (command == "channels") return $"**I can read {rooms.Length} channels and threads**\n\n" +
             string.Join("\n", rooms.Select(r => $"- [#{r.Name}](https://discord.com/channels/{guild.Id}/{r.Id})"));
         bool alerts = command == "alerts";
@@ -53,7 +54,8 @@ static class DiscordReads
                     string excerpt = Regex.Replace(Regex.Replace(body, @"<[@#][!&]?\d+>|\b\d{17,20}\b|[*\x60_\[\]<>|]", " "), @"\s+", " ").Trim();
                     if (excerpt.Length == 0) continue;
                     if (excerpt.Length > 155) excerpt = excerpt[..152] + "…";
-                    rows.Add((m.Timestamp, $"[#{room.Name}](https://discord.com/channels/{guild.Id}/{room.Id}/{m.Id}) · {m.Timestamp.LocalDateTime:MMM d, h:mm tt}\n\n{excerpt}"));
+                    if (linksOnly) rows.Add((m.Timestamp, $"[Original message](https://discord.com/channels/{guild.Id}/{room.Id}/{m.Id}) · {m.Timestamp.LocalDateTime:MMM d, h:mm tt}"));
+                    else rows.Add((m.Timestamp, $"[#{room.Name}](https://discord.com/channels/{guild.Id}/{room.Id}/{m.Id}) · {m.Timestamp.LocalDateTime:MMM d, h:mm tt}\n\n{excerpt}"));
                 }
                 lock (hits) { count++; hits.AddRange(rows); }
             }

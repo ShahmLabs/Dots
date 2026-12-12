@@ -35,13 +35,13 @@ sealed partial class Agent : IDisposable
     long nextIncident;
     Func<Change, CancellationToken, Task<string>>? sendReply;
 
-    volatile Func<string, CancellationToken, Task<string>>? readDiscord;
-    public void RegisterReader(CancellationToken connection, Func<string, CancellationToken, Task<string>> read)
+    volatile Func<string, CancellationToken, bool, Task<string>>? readDiscord;
+    public void RegisterReader(CancellationToken connection, Func<string, CancellationToken, bool, Task<string>> read)
     {
         lock (sync) if (!connection.IsCancellationRequested) readDiscord = read;
     }
-    Task<string> ReadDiscord(string command, CancellationToken ct) =>
-        readDiscord?.Invoke(command, ct) ?? Task.FromResult("I’m still waiting for Discord to connect. Try again in a moment.");
+    Task<string> ReadDiscord(string command, CancellationToken ct, bool linksOnly = false) =>
+        readDiscord?.Invoke(command, ct, linksOnly) ?? Task.FromResult("I’m still waiting for Discord to connect. Try again in a moment.");
 
     public void RegisterReplies(CancellationToken connection, Func<Change, CancellationToken, Task<string>> send)
     {
@@ -117,19 +117,16 @@ sealed partial class Agent : IDisposable
                 var command = DiscordReads.Command(question) ?? DiscordReads.Command("/discord " + question);
                 if (command != null) return await ReadDiscord(command, ct);
                 if (question.Equals("help", StringComparison.OrdinalIgnoreCase))
-                    return "**Try these privately**\n• alerts\n• channels\n• read #channel\n• search words\n• status\n\nYou can also ask me to check your PC or build a plan. Your PC results stay in Dots.";
+                    return "**Try these privately**\n• alerts\n• channels\n• read #channel\n• search words\n• status\n\nAsk a one-time question here. Use Dots for tasks or changes.";
             }
+            if (!direct && DiscordReads.Command(question) is string query)
+                return await ReadDiscord(query, ct, linksOnly: true);
             string proposal = "";
             var answer = await Tools.Ask(cfg, question, "", [], name, "", snapshot, _ => { }, s => proposal = s, ct, discord: true, publicChat: !direct);
             lock (sync)
             {
                 if (ct.IsCancellationRequested || Refresh() != "") return null;
-                if (!direct || proposal == "") return answer;
-                var preview = Propose(proposal);
-                if (preview == "") return "I’m on it. I’ll put the results in your private Dots chat.";
-                if (!preview.StartsWith("**") && !preview.StartsWith("Review")) return preview;
-                db.Add("chat", name, "From your private Discord request\n\n" + preview, digest: "review");
-                return "Please review this in Dots. I’ll wait for your approval there.";
+                return proposal == "" ? answer : "Please use Dots for tasks or changes. This question stays private.";
             }
         }
         catch (OperationCanceledException) { return connection.IsCancellationRequested ? null : "The request timed out. Please try again."; }

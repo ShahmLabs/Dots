@@ -145,7 +145,7 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
             return new(e.Id, "Reply style · " + c.Name, $"{before}{c.Content}\n\nApplies to future private chats. Forget it in Memory at any time.\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}", e.Digest);
         }
         if (c.Kind == "Reply")
-            return new(e.Id, "Reply in Discord", $"Public reply to https://discord.com/channels/{c.Name}\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest, Detail: c.Content);
+            return new(e.Id, "Reply in Discord", $"Post in #agent referencing https://discord.com/channels/{c.Name}\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest, Detail: c.Content);
         if (c.Kind == "Check")
             return new(e.Id, c.Name, $"Read once and show the results in your paired chats.\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}", e.Digest);
         if (c.Kind == "Open")

@@ -315,14 +315,14 @@
     <TabItem Header="Discord"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="4,8">
      <TextBlock Name="BotStatus" FontWeight="SemiBold" Foreground="#8AD9FF" Margin="0,0,0,12"/>
      <StackPanel Name="BotSetup">
-      <TextBlock Foreground="#C8C8C8" TextWrapping="Wrap" Text="Mention Dots or use /dots in any channel or thread it can access in this server. Only the owner can ask questions."/>
-      <TextBlock Margin="0,18,0,6" Text="Default channel ID or link"/>
-      <TextBox Name="ChannelLink" MaxLength="140" AutomationProperties.Name="Default channel ID or link"/>
+      <TextBlock Foreground="#C8C8C8" TextWrapping="Wrap" Text="Message Dots in #agent, reply to it, or mention it anywhere on this server. Only the owner can ask questions."/>
+      <TextBlock Margin="0,18,0,6" Text="#agent channel ID or link"/>
+      <TextBox Name="ChannelLink" MaxLength="140" AutomationProperties.Name="#agent channel ID or link"/>
       <TextBlock Margin="0,14,0,6" Text="Your user ID (leave blank for the bot owner)"/>
       <TextBox Name="OwnerId" MaxLength="20" AutomationProperties.Name="Your Discord user ID"/>
       <TextBlock Margin="0,14,0,6" Text="Bot token"/>
       <PasswordBox Name="BotToken" MaxLength="256" AutomationProperties.Name="Bot token" Background="#222222" BorderBrush="#434343" Padding="8" Foreground="White" CaretBrush="#0CAEF2"/>
-      <TextBlock Margin="0,12" Foreground="#ACACAC" FontSize="13" TextWrapping="Wrap" Text="Connecting registers /dots in the server. Slash replies are private. Replies to @mentions are visible in the channel."/>
+      <TextBlock Margin="0,12" Foreground="#ACACAC" FontSize="13" TextWrapping="Wrap" Text="Use /dots for a private, one-time question. Public replies always go to #agent with a link to the source."/>
       <Button Style="{StaticResource Primary}" Content="Connect Discord" Click="ConnectDiscord" HorizontalAlignment="Left"/>
      </StackPanel>
      <StackPanel Name="ServerSettings" Visibility="Collapsed" Margin="0,4,0,20">

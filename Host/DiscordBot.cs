@@ -6,6 +6,13 @@ using System.Text.RegularExpressions;
 
 static class DiscordBot
 {
+    public const ulong AgentChannel = 123456789012345678;
+    public static bool Addressed(ulong source, bool mentioned, bool replying) =>
+        source == AgentChannel || mentioned || replying;
+
+    public static string PublicReply(ulong guild, ulong source, ulong message, string text) =>
+        source == AgentChannel ? text : $"[Original message](https://discord.com/channels/{guild}/{source}/{message})\n{text}";
+
     public static bool Accept(ulong owner, ulong guild, ulong author, ulong sourceGuild, bool bot)
         => !bot && owner != 0 && guild != 0 && owner == author && guild == sourceGuild;
 
@@ -57,12 +64,13 @@ static class DiscordBot
     {
         if (!ulong.TryParse(config[0], out var channel) || !ulong.TryParse(config[2], out var guildId) ||
            !ulong.TryParse(config[3], out var owner)) { agent.ReportDiscord(ct, "Check bot setup"); return; }
+        if (channel != AgentChannel) { agent.ReportDiscord(ct, "Connect the #agent channel"); return; }
         while (!agent.Allowed) await Task.Delay(5000, ct);
         ct.ThrowIfCancellationRequested();
         agent.ReportDiscord(ct, "Connecting");
         using var client = new DiscordSocketClient(new DiscordSocketConfig
         {
-            GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | (monitor ? GatewayIntents.MessageContent : 0),
+            GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent,
             MessageCacheSize = 0,
             AlwaysDownloadUsers = false
         });
@@ -101,7 +109,7 @@ static class DiscordBot
                             .AddOption("message", ApplicationCommandOptionType.String, "Question", isRequired: true).Build());
                     registered = true;
                 }
-                agent.RegisterReader(ct, (command, cancel) => DiscordReads.Read(guild, client.CurrentUser.Id, command, cancel));
+                agent.RegisterReader(ct, (command, cancel, linksOnly) => DiscordReads.Read(guild, client.CurrentUser.Id, command, cancel, linksOnly));
                 agent.ReportDiscord(ct, monitor ? "Connected · monitoring server" : "Connected");
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
@@ -109,6 +117,17 @@ static class DiscordBot
         }
         client.JoinedGuild += guild => { if (guild.GetTextChannel(channel) != null) _ = Register(); return Task.CompletedTask; };
         client.Disconnected += _ => { agent.ReportDiscord(ct, "Disconnected"); return Task.CompletedTask; };
+        async Task<IUserMessage> Post(ulong source, ulong message, string text, CancellationToken cancel)
+        {
+            if (!registered || ct.IsCancellationRequested || !agent.Allowed ||
+                client.GetChannel(AgentChannel) is not SocketTextChannel room || room.Guild.Id != guildId)
+                throw new InvalidOperationException();
+            var content = PublicReply(guildId, source, message, text);
+            var sent = await room.SendMessageAsync(content, options: new RequestOptions { CancelToken = cancel },
+                allowedMentions: AllowedMentions.None, messageReference: source == AgentChannel ? new MessageReference(message) : null);
+            if (sent.Channel.Id != AgentChannel || sent.Content != content) throw new InvalidDataException();
+            return sent;
+        }
         agent.RegisterReplies(ct, async (change, cancel) =>
         {
             var ids = change.Name.Split('/');
@@ -119,17 +138,17 @@ static class DiscordBot
             var original = await room.GetMessageAsync(ulong.Parse(ids[2]), CacheMode.AllowDownload, opts);
             if (original == null || Store.Hash(Body(original)) != change.Before || ct.IsCancellationRequested || !agent.Allowed)
                 throw new InvalidOperationException();
-            var sent = await room.SendMessageAsync(change.Content, options: opts, allowedMentions: AllowedMentions.None,
-                messageReference: new MessageReference(original.Id, failIfNotExists: true));
-            if (sent.Channel.Id != room.Id || sent.Content != change.Content) throw new InvalidDataException();
-            return $"[Discord confirmed the reply](https://discord.com/channels/{guildId}/{room.Id}/{sent.Id}).";
+            var sent = await Post(room.Id, original.Id, change.Content, cancel);
+            return $"[Posted in #agent](https://discord.com/channels/{guildId}/{AgentChannel}/{sent.Id}).";
         });
         client.MessageReceived += message =>
         {
             if (!registered || ct.IsCancellationRequested || message.Channel is not SocketGuildChannel room ||
                 room.Guild.Id != guildId || message.Author.Id == client.CurrentUser.Id) return Task.CompletedTask;
             string mention = $@"<@!?{client.CurrentUser.Id}>";
-            if (!Regex.IsMatch(message.Content, mention) || !Accept(owner, guildId, message.Author.Id, room.Guild.Id, message.Author.IsBot))
+            var reference = (message as SocketUserMessage)?.ReferencedMessage;
+            bool replying = reference?.Author.Id == client.CurrentUser.Id;
+            if (!Addressed(room.Id, Regex.IsMatch(message.Content, mention), replying) || !Accept(owner, guildId, message.Author.Id, room.Guild.Id, message.Author.IsBot))
             {
                 if (!monitor) return Task.CompletedTask;
                 var body = Body(message);
@@ -137,33 +156,43 @@ static class DiscordBot
                 return Task.CompletedTask;
             }
             if (!agent.Allowed) return Task.CompletedTask;
-            return Dispatch(Regex.Replace(message.Content, mention, "").Trim(), false,
-                answer => message.Channel.SendMessageAsync(answer, allowedMentions: AllowedMentions.None, messageReference: new MessageReference(message.Id)));
+            string question = Regex.Replace(message.Content, mention, "").Trim();
+            if (replying && question.Length is > 0 and < 900)
+                question += "\n\nMy reply refers to your message: " + reference!.Content[..Math.Min(240, reference.Content.Length)];
+            _ = Dispatch(question, false, answer => Post(room.Id, message.Id, answer, ct));
+            return Task.CompletedTask;
         };
         client.SlashCommandExecuted += async command =>
         {
-            if (!registered || command.CommandName != "dots" || command.GuildId != guildId || ct.IsCancellationRequested || !agent.Allowed) return;
+            if (!registered || command.CommandName != "dots" || command.GuildId != guildId || ct.IsCancellationRequested) return;
             if (!Accept(owner, guildId, command.User.Id, command.GuildId ?? 0, command.User.IsBot))
             {
                 await command.RespondAsync("This assistant is private.", ephemeral: true);
                 return;
             }
+            if (!agent.Allowed)
+            {
+                await command.RespondAsync("Dots is paused right now.", ephemeral: true);
+                return;
+            }
             await command.DeferAsync(ephemeral: true);
             string text = command.Data.Options.FirstOrDefault(o => o.Name == "message")?.Value as string ?? "";
-            await Dispatch(text, true, answer => command.ModifyOriginalResponseAsync(m => { m.Content = answer; m.AllowedMentions = AllowedMentions.None; }));
+            _ = Dispatch(text, true, answer => command.ModifyOriginalResponseAsync(m => { m.Content = answer; m.AllowedMentions = AllowedMentions.None; }));
         };
-        Task Dispatch(string question, bool direct, Func<string, Task> reply)
+        async Task Dispatch(string question, bool direct, Func<string, Task> reply)
         {
-            _ = Task.Run(async () =>
+            try
             {
-                try
+                string? answer = await agent.DiscordReply(question, direct, ct);
+                if (ct.IsCancellationRequested) return;
+                if (answer == null || !agent.Allowed)
                 {
-                    string? answer = await agent.DiscordReply(question, direct, ct);
-                    if (answer != null && !ct.IsCancellationRequested && agent.Allowed) await reply(answer.Length <= 1900 ? answer : answer[..1899] + "…");
+                    if (!direct) return;
+                    answer = "Dots paused while working on this.";
                 }
-                catch (Exception) { agent.ReportDiscord(ct, "Reply failed"); }
-            }, ct);
-            return Task.CompletedTask;
+                await reply(answer.Length <= 1850 ? answer : answer[..1849] + "…");
+            }
+            catch (Exception) { agent.ReportDiscord(ct, "Reply failed"); }
         }
         ct.ThrowIfCancellationRequested();
         var bytes = ProtectedData.Unprotect(Convert.FromBase64String(config[1]), null, DataProtectionScope.CurrentUser);

@@ -310,8 +310,8 @@ static class Tools
         {
             role = "system",
             content = publicChat ?
-            "You are Dot, chatting in a public Discord channel. You have no desktop or private data access here. Respond briefly as JSON {\"tool\":\"none\",\"answer\":\"...\"}." :
-            messages[0].content + " This is private Discord chat. Use brief bullet lists for comparisons. Discord cannot render tables. Actions and checks are proposed for approval in the local Dots app."
+            "You are Dots, chatting in #agent. Be warm and concise. You can read accessible Discord channels and link to messages. Suggest /dots for private questions. Never claim to have performed a check. Use Discord Markdown with backticks for exact commands or paths. Respond briefly as JSON {\"tool\":\"none\",\"answer\":\"...\"}." :
+            messages[0].content + " This is a private one-time Discord question. Use bullet lists and inline code. Only answer or use read-only checks. Never schedule or propose changes."
         };
         for (int round = 0; round < 2; round++)
         {
@@ -337,9 +337,9 @@ static class Tools
             }
             if (round != 0 || tool is not ("health" or "processes" or "services" or "windows" or "app")) break;
             ct.ThrowIfCancellationRequested();
-            if (!monitoring)
+            if (tool == "app" && !Regex.IsMatch(answer, @"^[\p{L}\p{N} ._+-]{1,60}$")) return "Which application should I check?";
+            if (!monitoring && !discord)
             {
-                if (tool == "app" && !Regex.IsMatch(answer, @"^[\p{L}\p{N} ._+-]{1,60}$")) return "Which application should I check?";
                 propose(tool == "app" ? "/app " + answer.Trim() : "/" + tool);
                 return "Please review the proposed check.";
             }
