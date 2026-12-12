@@ -9,6 +9,8 @@ Check(Tools.SelectModel([models[3]]) == models[3] && Tools.SelectModel(["unknown
 var context = new Context(false, false, false, 8192, "", true, false, 5, 0);
 Check((context with { Cpu = 94, Ram = 94, Gpu = 94, Commit = 94 }).Gate(cfg) == "" &&
     new[] { context with { Cpu = 95 }, context with { Ram = 95 }, context with { Gpu = 95 }, context with { Commit = 95 } }.All(c => c.Gate(cfg) == "Resource pressure"), "95% resource boundary");
+Check((context with { Gaming = true, Cpu = 94, Ram = 94, Gpu = 94, Commit = 94 }).Gate(cfg) == "" &&
+    (context with { Gaming = true, FreeMB = cfg.MinFreeMB - 1 }).Gate(cfg) == "Gaming", "games alone do not pause work, low free memory still does");
 Check(DiscordBot.Accept(1, 2, 1, 2, false) && !DiscordBot.Accept(1, 2, 3, 2, false) && !DiscordBot.Accept(1, 2, 1, 3, false) && !DiscordBot.Accept(1, 2, 1, 2, true), "Discord owner and server boundary");
 Check(Tools.Partial("{\"tool\":\"none\",\"answer\":\"hello") == "hello" && Tools.Partial("{\"tool\":\"app\",\"answer\":\"name") == "" && Tools.Partial("{\"answer\":\"/note foo") == "", "only stream answer content");
 Agent Start() => new(root, cfg, () => context);
@@ -35,9 +37,7 @@ using (var a = Start())
     context = context with { Locked = true };
     Check(Decide(proposal).Status == "Locked" && !File.Exists(path), "lock blocks execution");
     context = context with { Locked = false, Gaming = true };
-    Check(Decide(proposal).Status == "Gaming" && !File.Exists(path), "gaming blocks execution");
-    var blocked = Send("Check my PC");
-    Check(!blocked.Accepted && blocked.Chat.All(m => !m.Mine), "gaming rejects a send without claiming receipt");
+    Check(a.Allowed && Call().Status == "Awaiting approval", "light gaming allows work and Discord");
     context = context with { Gaming = false };
     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
     File.WriteAllText(path, "user");
@@ -89,10 +89,23 @@ using (var a = Start())
     Check(a.Handle(new("discord-disconnect", Token: paired.Secret), false).Notice == "Action unavailable." &&
         Call("discord-connect", protectedValue, ids).Notice.StartsWith("Disconnect") && File.Exists(botFile), "reject remote disconnect and silent replacement");
     Check(Call("discord-disconnect").DiscordStatus == "Not connected" && !File.Exists(botFile), "local disconnect forgets the binding");
-    context = context with { Gaming = true };
-    Check(Call("discord-connect", protectedValue, "0 123456789012345678 0").DiscordStatus.StartsWith("Saved") &&
-        Call("discord-disconnect").DiscordStatus == "Not connected", "local bot setup waits for gaming to end");
-    context = context with { Gaming = false };
+    using (var busy = new Agent(Path.Combine(root, "busy"), cfg, () => context))
+    {
+        State Local(string op, string text = "", string id = "", string digest = "") => busy.Handle(new(op, text, id, "", digest), true);
+        var note = Local("send", "/note busy draft").Approvals.Single();
+        context = context with { Gaming = true, Gpu = 95 };
+        Check(Local("approve", "", note.Id, note.Digest).Status == "Gaming" && !File.Exists(Path.Combine(root, "busy", "Notes", "busy.txt")), "gaming under GPU pressure blocks execution");
+        var blocked = Local("send", "Check my PC");
+        Check(!blocked.Accepted && blocked.Chat.All(m => !m.Mine), "busy gaming rejects a send without claiming receipt");
+        Check(Local("discord-connect", protectedValue, "0 123456789012345678 0").DiscordStatus.StartsWith("Saved") &&
+            Local("discord-disconnect").DiscordStatus == "Not connected", "bot setup waits for resource pressure to clear");
+        context = context with { Gpu = 5 };
+        busy.Tick();
+        Check(Local("state").Status == "Resource pressure", "gaming status clears during the short recovery period");
+        await Task.Delay(5000);
+        Check(busy.Allowed, "work resumes without closing the game");
+        context = context with { Gaming = false };
+    }
     Call("revoke", id: Call().Devices.Single().Id);
     Check(Rejected(new("state", Token: paired.Secret)), "revocation");
     var expired = Send("/note expired x").Approvals.Single();

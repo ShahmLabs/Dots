@@ -39,7 +39,7 @@ sealed class Agent : IDisposable
         if (!File.Exists(BotFile)) return;
         var binding = File.ReadAllLines(BotFile);
         if (binding.Length != 4) { BotState = binding.Length == 2 ? "Channel only" : "Check bot setup"; return; }
-        BotState = gate == "Gaming" ? "Saved · waiting for game to close" : "Connecting";
+        BotState = gate is "Gaming" or "Resource pressure" ? "Saved · waiting for resources" : "Connecting";
         bot = new();
         var token = bot.Token;
         _ = Task.Run(() => DiscordBot.Listen(this, binding, token));
@@ -111,7 +111,7 @@ sealed class Agent : IDisposable
     {
         context = observe();
         gate = stopped ? "Stopped" : paused ? "Paused" : context.Gate(cfg);
-        if (gate == "Resource pressure") cooldown = Now + 5;
+        if (gate is "Gaming" or "Resource pressure") cooldown = Now + 5;
         if (gate == "" && Now < cooldown) gate = "Resource pressure";
         if (gate != "" && active != "") { draft = ""; work?.Cancel(); }
         return gate;
@@ -440,7 +440,7 @@ sealed class Agent : IDisposable
             {
                 if (Refresh() != "" && job.Status != "Approved")
                 {
-                    if (gate == "Resource pressure" && db.Scalar("select count(*) from receipts where id=$p0 and outcome='Paused'", job.Id) == "2")
+                    if (gate is "Gaming" or "Resource pressure" && db.Scalar("select count(*) from receipts where id=$p0 and outcome='Paused'", job.Id) == "2")
                     {
                         db.Move(job, "Resource limit");
                         db.Add("chat", name, "I stopped this request after repeated high resource use. You can retry it when the PC has more headroom.");

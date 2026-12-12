@@ -20,8 +20,14 @@ record Settings
 
 record Context(bool Locked, bool Gaming, bool Quiet, long FreeMB, string App, bool Online, bool BatteryLow, int Cpu, uint Idle, int Ram = 0, int Commit = 0, int Gpu = 0)
 {
-    public string Gate(Settings cfg) => Locked ? "Locked" : Gaming ? "Gaming" :
-        BatteryLow ? "Low battery" : FreeMB < cfg.MinFreeMB || Cpu >= 95 || Ram >= 95 || Commit >= 95 || Gpu >= 95 ? "Resource pressure" : "";
+    public string Gate(Settings cfg)
+    {
+        if (Locked) return "Locked";
+        if (BatteryLow) return "Low battery";
+        if (FreeMB < cfg.MinFreeMB || Cpu >= 95 || Ram >= 95 || Commit >= 95 || Gpu >= 95)
+            return Gaming ? "Gaming" : "Resource pressure";
+        return "";
+    }
 }
 
 class MonitorHost(Settings cfg) : IDisposable
