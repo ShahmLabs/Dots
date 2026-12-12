@@ -258,7 +258,8 @@ sealed partial class Agent : IDisposable
             else if (q.Op is not ("state" or "pair"))
             {
                 Refresh();
-                if (gate != "" && !(gate == "Gaming" && local && q.Op is "discord-connect" or "discord-disconnect"))
+                bool lightweight = gate is "Gaming" or "Resource pressure" && (q.Op == "react" || local && q.Op == "code");
+                if (gate != "" && !lightweight && !(gate == "Gaming" && local && q.Op is "discord-connect" or "discord-disconnect"))
                     notice = "Paused · " + gate;
                 else if (local && q.Op == "discord-connect")
                 {

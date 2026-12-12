@@ -129,6 +129,9 @@ using (var a = Start())
         var note = Local("send", "/plan /note busy draft\n/remember busy").Approvals.Single();
         context = context with { Gaming = true, Gpu = 95 };
         Check(Local("approve", "", note.Id, note.Digest).Status == "Gaming" && !File.Exists(Path.Combine(root, "busy", "Notes", "busy.txt")), "gaming under GPU pressure blocks execution");
+        busy.Endpoint = "127.0.0.1 " + new string('A', 64);
+        Check(Local("code").Secret.Length > 0 && Local("react", "😂", Local("state").Chat.Last().Id).Chat.Last().Reaction == "😂",
+            "pairing and reaction UI still work under load");
         var blocked = Local("send", "Check my PC");
         Check(!blocked.Accepted && blocked.Chat.All(m => !m.Mine), "busy gaming rejects a send without claiming receipt");
         Check(Local("discord-connect", protectedValue, "0 123456789012345678 0").DiscordStatus.StartsWith("Saved") &&
