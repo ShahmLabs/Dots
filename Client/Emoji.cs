@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
@@ -25,13 +26,16 @@ static class Emoji
         var entry = Assets.GetEntry(code + ".png") ?? Assets.GetEntry(code.Replace("-fe0f", "") + ".png");
         if (entry == null) return null;
 
-        using var stream = entry.Open();
+        // WPF defers decoding non-seekable ZIP streams, even with OnLoad.
+        using var stream = new MemoryStream();
+        using (var input = entry.Open()) input.CopyTo(stream);
+        stream.Position = 0;
         image = new BitmapImage();
         image.BeginInit();
         image.CacheOption = BitmapCacheOption.OnLoad;
         image.StreamSource = stream;
         image.EndInit();
-        image.Freeze();
+        if (image.CanFreeze) image.Freeze();
         if (Cache.Count >= 256) Cache.Clear();
         Cache[symbol] = image;
         return image;
