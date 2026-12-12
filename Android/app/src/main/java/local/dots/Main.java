@@ -95,7 +95,7 @@ public class Main extends Activity {
             if(follow)scroll.post(()->scroll.scrollTo(0,list.getHeight()));
         }
     }
-    Button menu;
+    Button menu,stop;
     String compose="";
     void go(String page){
         if(tab.equals("Chat"))compose=input.getText().toString();
@@ -193,9 +193,9 @@ public class Main extends Activity {
         face=new ImageView(this);face.setImageResource(R.drawable.logo);
         identity.addView(face,dp(38),dp(38));name=label("Dot",17,true);name.setPadding(dp(9),0,0,0);name.setSingleLine();name.setMaxWidth(dp(140));
         names.addView(name);status=label("Offline",12,false);status.setTextColor(0xffb2b2b2);status.setPadding(dp(9),0,0,0);names.addView(status);identity.addView(names);
-        identity.setOnClickListener(v->go(tab.equals("Chat")?"Tasks":"Chat"));
+        identity.setOnClickListener(v->{if(link.paired())go(tab.equals("Chat")?"Tasks":"Chat");});
         grow(top,identity);
-        Button stop=button("Stop",()->send("stop","",null));stop.setBackground(null);stop.setPadding(0,0,0,0);
+        stop=button("Stop",()->send("stop","",null));stop.setBackground(null);stop.setPadding(0,0,0,0);
         top.addView(stop,dp(54),dp(48));top.setPadding(0,0,0,dp(8));layout.addView(top);
         scroll=new ScrollView(this);scroll.setFillViewport(true);list=row(1);scroll.addView(list);layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         replyBar=label("",14,false);replyBar.setSingleLine();replyBar.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -205,7 +205,7 @@ public class Main extends Activity {
         try{
             link=new Link(this);
             if(link.paired()){String cache=link.read("cache");if(!cache.isEmpty())state=new JSONObject(cache);}
-            else tab="Device";
+            else {status.setText("Not paired");tab="Device";setup=!alerts.getBoolean("setupComplete",false);}
             render();target(getIntent());
         }catch(Exception e){status.setText("Storage unavailable");}
     }
@@ -217,11 +217,48 @@ public class Main extends Activity {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);
         list.addView(edit,p);return edit;
     }
+    boolean setup;
+    void permission(String title,String reason,boolean allowed,Runnable run){
+        action(title,allowed?"Allowed":"Allow  ›",allowed?()->{}:run);
+        TextView detail=label(reason,14,false);detail.setTextColor(0xffb5b5b5);
+        detail.setPadding(dp(5),0,dp(5),dp(14));list.addView(detail);
+    }
+    void onboarding(){
+        TextView title=label("Set up Dots",25,true);title.setPadding(dp(5),dp(20),0,dp(4));list.addView(title);
+        list.addView(label("Choose what to allow. You can change this later in Settings.",15,false));
+        section("On this phone");
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        permission("Notifications","Get replies, reminders and approval requests.",manager.areNotificationsEnabled(),()->{
+            if(Build.VERSION.SDK_INT>=33 && !alerts.getBoolean("asked",false)){
+                alerts.edit().putBoolean("asked",true).apply();
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},1);
+            }else systemAlerts();
+        });
+        if(getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY))
+            permission("Camera","Scan your desktop’s pairing code.",checkSelfPermission(android.Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED,
+                ()->requestPermissions(new String[]{android.Manifest.permission.CAMERA},2));
+        permission("Install updates","Update Dots from your paired desktop.",getPackageManager().canRequestPackageInstalls(),()->Updates.settings(this));
+        section("Optional connections");
+        permission("WhatsApp and Outlook","Android grants access to all notifications. Only apps you turn on in Connected apps forward previews to your PC.",
+            manager.isNotificationListenerAccessGranted(new android.content.ComponentName(this,Inbox.class)),
+            ()->startActivity(new android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        Button next=button("Continue",()->{
+            alerts.edit().putBoolean("setupComplete",true).apply();setup=false;go("Device");
+        });
+        next.setBackground(shape(0xff0cb2f6,24));next.setTextColor(0xff101010);
+        actions.addView(next,-1,dp(48));
+    }
     void render(){
         boolean follow=tab.equals("Chat") && (!scroll.canScrollVertically(1) || stream!=null && scroll.getScrollY()+scroll.getHeight()>=list.getHeight()-dp(36));
+        if(input.getParent() instanceof ViewGroup parent)parent.removeView(input);
         stream=null;list.removeAllViews();list.setGravity(Gravity.TOP);actions.removeAllViews();input.setEnabled(true);
         name.setText(state==null?"Dot":state.optString("Name","Dot"));
         actions.setBackground(null);
+        menu.setVisibility(link.paired()?View.VISIBLE:View.INVISIBLE);
+        stop.setVisibility(link.paired()?View.VISIBLE:View.INVISIBLE);
+
+        actions.setPadding(0,0,0,0);
+        if(setup){onboarding();return;}
         if(!tab.equals("Chat")){
             LinearLayout title=row(0);grow(title,label(tab.equals("Tasks")?"Activity":tab.equals("Device")?(link.paired()?"Settings":"Connect desktop"):tab,21,true));
             if(link.paired()){
@@ -265,13 +302,21 @@ public class Main extends Activity {
                 }).show());
                 list.addView(forget);
             }else{
+                section("Pair with a QR code");
                 list.addView(label("On your PC, open Settings → Connected devices → Get code.",15,false));
-                list.addView(button("Scan QR code",()->new com.google.zxing.integration.android.IntentIntegrator(this)
+                Button scan=button("Scan QR code",()->new com.google.zxing.integration.android.IntentIntegrator(this)
                     .setDesiredBarcodeFormats(com.google.zxing.integration.android.IntentIntegrator.QR_CODE)
-                    .setPrompt("Scan the code on your PC").setBeepEnabled(false).setOrientationLocked(false).initiateScan()),-1,-2);
-                list.addView(label("Or paste the full pairing details below.",14,false));
-                input.setHint("Address, fingerprint and code");grow(actions,input);
-                actions.addView(button("Pair",()->send("pair",input.getText().toString(),null)));
+                    .setPrompt("Scan the code on your PC").setBeepEnabled(false).setOrientationLocked(false).initiateScan());
+                scan.setBackground(shape(0xff0cb2f6,24));scan.setTextColor(0xff101010);
+                LinearLayout.LayoutParams scanLayout=new LinearLayout.LayoutParams(-1,dp(48));
+                scanLayout.setMargins(0,dp(15),0,dp(12));list.addView(scan,scanLayout);
+                section("Pair manually");
+                list.addView(label("Paste the full pairing details from your desktop below.",14,false));
+                LinearLayout pair=row(0);pair.setBackground(shape(0xff292929,24));pair.setPadding(dp(6),dp(6),dp(6),dp(6));
+                input.setHint("Address, fingerprint and code");grow(pair,input);
+                Button connect=button("Pair",()->send("pair",input.getText().toString(),null));
+                connect.setTextColor(0xff79d2ff);pair.addView(connect);
+                LinearLayout.LayoutParams entry=new LinearLayout.LayoutParams(-1,-2);entry.topMargin=dp(12);list.addView(pair,entry);
             }
             return;
         }
@@ -357,6 +402,7 @@ public class Main extends Activity {
     }
     void editReply(JSONObject item){
         EditText field=new EditText(this);
+        field.setBackground(shape(0xff202020,12));field.setPadding(dp(14),dp(12),dp(14),dp(12));
         field.setText(item.optString("Detail"));field.setSelection(field.length());
         field.setMinLines(3);field.setMaxLines(8);field.setGravity(Gravity.TOP);
         field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1500)});
@@ -526,12 +572,12 @@ public class Main extends Activity {
     protected void onNewIntent(android.content.Intent i){super.onNewIntent(i);target(i);}
     public void onRequestPermissionsResult(int code,String[] permissions,int[] result){
         super.onRequestPermissionsResult(code,permissions,result);
-        if(tab.equals("Notifications"))render();
+        if(setup || tab.equals("Notifications"))render();
     }
     boolean resumed;
     final Runnable poll=new Runnable(){public void run(){send("state","",null);handler.postDelayed(this,state!=null && state.optString("Status").matches("Queued|Investigating|Responding")?90:2800);}};
     protected void onResume(){super.onResume();resumed=true;showPage();Updates.visible(this);
-        if(tab.equals("Notifications") || tab.equals("Connected apps"))render();
+        if(setup || tab.equals("Notifications") || tab.equals("Connected apps"))render();
         if(alerts.getBoolean("background",false) && link!=null && link.paired() && getSystemService(NotificationManager.class).areNotificationsEnabled())Alerts.enable(this,true);
         lastMotion="";animateFace(status.getText().toString());handler.post(poll);}
     protected void onPause(){Updates.visible(null);Alerts.visible="";resumed=false;if(motion!=null)motion.cancel();handler.removeCallbacks(poll);super.onPause();}

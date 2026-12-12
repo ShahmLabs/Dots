@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ <uses-permission android:name="android.permission.CAMERA"/>
  <uses-feature android:name="android.hardware.camera" android:required="false"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
@@ -6,7 +7,7 @@
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>
- <application android:allowBackup="false" android:usesCleartextTraffic="false" android:label="Dots" android:icon="@drawable/logo" android:theme="@android:style/Theme.Material.NoActionBar">
+ <application android:allowBackup="false" android:usesCleartextTraffic="false" android:label="Dots" android:icon="@drawable/logo" android:theme="@style/DotsTheme">
   <receiver android:name=".Updates" android:exported="false">
    <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
   </receiver>

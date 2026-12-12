@@ -1,0 +1,27 @@
+<resources>
+    <style name="DotsTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#181818</item>
+        <item name="android:colorBackground">#181818</item>
+        <item name="android:colorAccent">#55C5FF</item>
+        <item name="android:colorControlActivated">#55C5FF</item>
+        <item name="android:textColorPrimary">#F4F4F4</item>
+        <item name="android:textColorSecondary">#B9B9B9</item>
+        <item name="android:textColorHint">#A4A4A4</item>
+        <item name="android:statusBarColor">#181818</item>
+        <item name="android:navigationBarColor">#181818</item>
+        <item name="android:alertDialogTheme">@style/DotsDialog</item>
+        <item name="android:popupMenuStyle">@style/DotsMenu</item>
+    </style>
+    <style name="DotsMenu" parent="android:style/Widget.Material.PopupMenu">
+        <item name="android:popupBackground">@drawable/panel</item>
+    </style>
+    <style name="DotsDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/panel</item>
+        <item name="android:colorAccent">#55C5FF</item>
+        <item name="android:buttonBarButtonStyle">@style/DialogButton</item>
+    </style>
+    <style name="DialogButton" parent="android:style/Widget.Material.Button.Borderless">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">#79D2FF</item>
+    </style>
+</resources>
