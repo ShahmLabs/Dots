@@ -107,7 +107,8 @@ static class Tools
                     await errors;
                     var rows = (await output).Split('\n', StringSplitOptions.RemoveEmptyEntries);
                     result.Add(ps.ExitCode != 0 ? "Docker unavailable" : $"Docker · inspected {rows.Length} containers, {rows.Count(row => row.Contains(" - Up "))} running. Selected status lines follow.");
-                    if (ps.ExitCode == 0) result.AddRange(rows.Where(row => Regex.IsMatch(row, "kuma|wud|hevc|awac|ollama|unhealthy|Restarting|Exited \\([1-9]", RegexOptions.IgnoreCase)).Take(12));
+                    if (ps.ExitCode == 0) result.AddRange(rows.Where(row => Regex.IsMatch(row, "kuma|wud|hevc|awac|ollama|healthy|Restarting|Exited \\([1-9]", RegexOptions.IgnoreCase))
+                        .OrderByDescending(row => Regex.IsMatch(row, "unhealthy|Restarting|Exited", RegexOptions.IgnoreCase)).Take(12));
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { result.Add("Docker timed out"); }
                 finally { if (!ps.HasExited) ps.Kill(); }
@@ -118,15 +119,15 @@ static class Tools
             if (!Uri.TryCreate(address, UriKind.Absolute, out var url) || url.UserInfo != "" || url.Query != "" ||
                 !(url.Scheme == "https" && url.Host.EndsWith(".home.arpa") || url.Scheme == "http" && url.IsLoopback))
                 continue;
+            string label = url.IsLoopback && url.Port == 4301 ? "Uptime Kuma" : url.IsLoopback && url.Port == 4302 ? "WUD" : url.Host;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(3000);
             try
             {
                 using var response = await local.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-                string label = url.IsLoopback && url.Port == 4301 ? "Uptime Kuma" : url.IsLoopback && url.Port == 4302 ? "WUD" : url.Host;
                 result.Add($"{label}:{url.Port} · HTTP {(int)response.StatusCode}");
             }
-            catch (Exception) when (!ct.IsCancellationRequested) { result.Add($"{url.Host}:{url.Port} · unavailable"); }
+            catch (Exception) when (!ct.IsCancellationRequested) { result.Add($"{label}:{url.Port} · unavailable"); }
         }
         return result.Count == 0 ? "No local health URLs configured." : string.Join("\n", result);
     }
@@ -135,6 +136,24 @@ static class Tools
     {
         var rows = evidence.Split('\n').Where(row => Regex.IsMatch(row, @"unhealthy|unavailable|Restarting|timed out|Exited|HTTP [45]\d\d", RegexOptions.IgnoreCase));
         return string.Join("\n", rows.Select(row => Regex.Replace(row.Trim(), @" (Up|Exited|Restarting) .*$", " needs attention")).Distinct().Order());
+    }
+
+    public static bool Recovered(string previous, string evidence)
+    {
+        var rows = evidence.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return previous != "" && previous.Split('\n').All(issue =>
+        {
+            if (issue is "Docker timed out" or "Docker unavailable")
+                return rows.Any(r => r.StartsWith("Docker · inspected "));
+            if (issue.EndsWith(" - needs attention"))
+            {
+                string prefix = issue[..^"needs attention".Length];
+                return rows.Any(r => r.StartsWith(prefix + "Up ") && r.Contains("(healthy)"));
+            }
+            int end = issue.IndexOf(" · ", StringComparison.Ordinal);
+            return end > 0 && rows.Any(r => r.StartsWith(issue[..end] + " · HTTP 2", StringComparison.Ordinal) &&
+                r.Length == end + " · HTTP 200".Length && char.IsAsciiDigit(r[^2]) && char.IsAsciiDigit(r[^1]));
+        });
     }
 
     public static readonly string[] Priority = [

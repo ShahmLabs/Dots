@@ -16,6 +16,10 @@ Routine monitoring and chat continue in the background. Dots can suggest next st
 
 On the desktop, **Settings → Notice app routines** samples the active foreground process name at most once a minute. It keeps one encrypted sample per app and hour each day and suggests a routine after three days in the same hour. No window titles, screen contents or keystrokes are collected. Turning it off removes samples. Existing chats, approvals and saved memories are separate. The desktop setting persists across restarts.
 
+A homelab alert can suggest a recheck and a diagnostic note. Dots only proposes the note if the original issue is still present, and shows its contents for separate approval. A redirect or missing service does not prove recovery.
+
+React with 👎 to a disk, homelab or app routine suggestion to suppress further suggestions in that category for seven days. Problem alerts, existing plans and schedules stay active. React with 👍 on a suggestion in that category to restore suggestions sooner. Feedback stays local and never authorizes an action.
+
 ## Connected apps
 
 On Android, open Settings → Connected apps → Notification access. Android grants one broad notification permission. Dots checks the source package first, then forwards previews only from WhatsApp, WhatsApp Business or Outlook if their individual switches are on. Both switches default off. Turn off access in Android Settings to revoke it. Only new previews while the paired desktop is reachable and available are supported. Android or the source app can hide content. Code and sensitive-text filtering is best effort. Previews appear as plain text in paired chats and stay out of automatic model history. Explicit replies can include the quoted text. Sharing text to Dots opens an editable draft. Neither feature sends messages through these apps.

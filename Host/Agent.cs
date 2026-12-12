@@ -306,7 +306,21 @@ sealed partial class Agent : IDisposable
                     else db.Atomic(() => { db.Remove(m); if (q.Op == "edit") db.Add("memory", "User", q.Text); });
                 }
                 else if (q.Op == "react" && db.Find(q.Id) is { Kind: "chat" } && q.Text is "🩷" or "👍" or "👎" or "🦋" or "😂" or "✅" or "❤️" or "🔥" or "🎉" or "👀")
-                    db.Run("insert into messages(id,parent,receipt,reaction) values($p0,'','',$p1) on conflict(id) do update set reaction=case when reaction=$p1 then '' else $p1 end", q.Id, q.Text);
+                    db.Atomic(() =>
+                    {
+                        db.Run("insert into messages(id,parent,receipt,reaction) values($p0,'','',$p1) on conflict(id) do update set reaction=case when reaction=$p1 then '' else $p1 end", q.Id, q.Text);
+                        if (q.Id.StartsWith("tip-"))
+                        {
+                            string key = "feedback-" + q.Id.Split('-')[1];
+                            if (db.Find(key) is Entry old)
+                            {
+                                if (old.Body != q.Id && q.Text is not ("👍" or "👎")) return;
+                                db.Remove(old);
+                            }
+                            if (db.Scalar("select reaction from messages where id=$p0", q.Id) == "👎")
+                                db.Add("feedback", "Muted", q.Id, Now + 7 * 86400, id: key);
+                        }
+                    });
                 else if (!local && q.Op == "inbox" && q.Id is "WhatsApp" or "Outlook")
                 {
                     if (q.Text.Length is > 0 and <= 480 && !Inbox.Private(q.Text))
@@ -429,8 +443,8 @@ sealed partial class Agent : IDisposable
                 string id = "disk-" + d.Name + DateTime.Today.ToString("yyyyMMdd");
                 if (db.Find(id) != null) continue;
                 db.Add("task", "Finding", $"{d.Name} below 5% free", id: id);
-                var plan = Propose("/health\n/in 60 reminder Recheck free disk space");
-                db.Add("chat", "Alert", $"{d.Name} has {d.AvailableFreeSpace >> 20} MiB free.\n\n{plan}", digest: "alert");
+                var plan = DeclinedSuggestion("disk") ? "" : Propose("/health\n/in 60 reminder Recheck free disk space");
+                db.Add("chat", "Alert", $"{d.Name} has {d.AvailableFreeSpace >> 20} MiB free.\n\n{plan}", digest: "alert", id: "tip-disk-" + id);
             }
             nextHealth = Now + 300;
         }
@@ -442,11 +456,11 @@ sealed partial class Agent : IDisposable
         var key = slot + DateTime.Today.ToString("yyyyMMdd");
         if (db.Find(key) != null) return;
         db.Add("sample", "Observed", context.App, digest: slot, id: key);
-        if (db.Scalar("select count(*) from entries where kind='sample' and digest=$p0", slot) == "3")
+        if (db.Scalar("select count(*) from entries where kind='sample' and digest=$p0", slot) == "3" && !DeclinedSuggestion("routine"))
         {
             string routine = $"You used {context.App} around {DateTime.Now.Hour}:00 on three days.";
             var plan = Propose($"/remember {routine}\n/in 1440 reminder Time for {context.App}?");
-            db.Add("chat", "Suggestion", routine + "\n\n" + plan, digest: "alert");
+            db.Add("chat", "Suggestion", routine + "\n\n" + plan, digest: "alert", id: "tip-routine-" + Random(8));
         }
     }
     public void Tick()
@@ -537,7 +551,7 @@ sealed partial class Agent : IDisposable
                     { Kind: "Discord" } action => await DiscordChannel.Run(root, action, job.Id, ct),
                     _ => throw new InvalidDataException()
                 },
-                _ when review => Tools.Findings(await Tools.Services(cfg, ct)),
+                _ when review => await Tools.Services(cfg, ct),
                 _ when watch => await Tools.Ask(cfg, job.Body[8..], memory, [], name, instructions, snapshot, Selected, _ => { }, ct, true),
                 _ when job.Body.StartsWith("Reminder · ") => job.Body,
                 _ => await Tools.Ask(cfg, job.Body, memory, history, name, instructions, snapshot,
@@ -565,22 +579,21 @@ sealed partial class Agent : IDisposable
                 else db.Atomic(() =>
                 {
                     if (suggestion != "" && !ct.IsCancellationRequested && status == "Completed") answer = Propose(suggestion);
-                    if (review || watch)
+                    if (review && status == "Completed") answer = ReviewServices(answer);
+                    if (watch)
                     {
-                        string key = review ? "review" : "watch-" + job.Digest;
+                        string key = "watch-" + job.Digest;
                         var previous = db.Find(key);
                         if (previous != null) db.Remove(previous);
                         db.Add("observation", "Observed", answer, id: key);
-                        if (answer == previous?.Body || (watch && answer == "QUIET")) answer = "";
-                        else if (review && answer == "" && previous != null && previous.Body != "") answer = "The local services that needed attention are responding normally again.";
-                        else if (review && answer != "" && status == "Completed")
-                            answer = "I found a change in your homelab.\n" + answer + "\n\n" + Propose("/services\n/in 15 reminder Recheck your homelab");
+                        if (answer == previous?.Body || answer == "QUIET") answer = "";
                     }
                     db.Move(job, status);
                     if (answer != "") db.Add("chat", name, answer, digest:
                         job.Status == "Approved" && Change.Parse(job).Content == "/outlook" ? "inbox" :
                         suggestion != "" && answer.StartsWith("Review") ? "review" : review || watch ? "alert" :
-                        job.Body.StartsWith("Reminder · ") ? "reminder" : "");
+                        job.Body.StartsWith("Reminder · ") ? "reminder" : "",
+                        id: review && answer.StartsWith("I found a change") ? "tip-homelab-" + job.Id : null);
                     if (job.Status == "Approved") FollowUp(job.Id, answer);
                 });
             }

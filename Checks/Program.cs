@@ -258,4 +258,33 @@ using (var agent = Planner())
     Check(agent.Handle(new("approve", Id: reply.Id, Digest: reply.Digest), true).Notice.Contains("unavailable"),
         "turning off monitoring cancels pending server replies");
 }
+using (var agent = new Agent(Path.Combine(root, "reviews"), plannerSettings, () => context))
+using (var store = new Store(Path.Combine(root, "reviews", "dots.db")))
+{
+    const string failed = "WUD:4302 · HTTP 503";
+    const string passed = "WUD:4302 · HTTP 204";
+    Check(agent.ReviewServices(failed).Contains("only if the problem persists") && agent.ReviewServices(failed) == "",
+        "a repeated finding proposes one conditional plan");
+    var check = store.Rows("kind='approval'").Single();
+    store.Move(check, "Completed");
+    agent.FollowUp(check.Id, passed);
+    Check(store.Chat().Last().Body.Contains("skipped") && store.Rows("kind='approval'").Length == 0, "recovery skips the diagnostic note");
+    Check(agent.ReviewServices("WUD:4302 · HTTP 302").Contains("didn’t confirm") &&
+        agent.ReviewServices("Other:443 · HTTP 200") == "" && agent.ReviewServices(passed).Contains("passed"),
+        "missing services and redirects cannot prove recovery");
+    Check(Tools.Recovered("app - needs attention", "app - Up 15 minutes (healthy)") &&
+        !Tools.Recovered("app - needs attention", "app - Up 10 seconds"), "container recovery needs its own healthy status");
+    var tip = store.Add("chat", "Alert", "Service issue", digest: "alert", id: "tip-homelab-test");
+    agent.Handle(new("react", "👎", tip), true);
+    Check(agent.ReviewServices(failed).Contains(failed) && store.Rows("kind='approval'").Length == 0,
+        "negative feedback suppresses suggestions without hiding alerts");
+    agent.Handle(new("react", "👍", tip), true);
+    agent.ReviewServices(passed);
+    Check(agent.ReviewServices(failed).Contains("plan"), "positive feedback restores suggestions");
+    check = store.Rows("kind='approval'").Single();
+    store.Move(check, "Completed");
+    agent.FollowUp(check.Id, failed);
+    Check(Change.Parse(store.Rows("kind='approval'").Single()).Content == failed && !Directory.Exists(Path.Combine(root, "reviews", "Notes")),
+        "a persistent finding offers evidence for approval without writing");
+}
 Directory.Delete(root, true);

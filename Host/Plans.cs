@@ -1,15 +1,36 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using static Store;
 
 sealed partial class Agent
 {
-    record Plan(string[] Steps, int Index)
+    internal string ReviewServices(string evidence)
+    {
+        string issues = Tools.Findings(evidence);
+        var prior = db.Find("review");
+        bool uncertain = issues == "" && prior is { Body.Length: > 0 } && !Tools.Recovered(prior.Body, evidence);
+        if (prior != null) db.Remove(prior);
+        db.Add("observation", uncertain ? "Unconfirmed" : "Observed", uncertain ? prior!.Body : issues, id: "review");
+        if (uncertain)
+            return prior?.Status == "Unconfirmed" ? "" : "The last check didn’t confirm recovery. I’ll keep watching.";
+        if (prior?.Body == issues) return "";
+        if (issues == "") return prior == null ? "" : "The affected services passed their latest checks.";
+
+        string report = "I found a change in your homelab.\n" + issues;
+        if (DeclinedSuggestion("homelab")) return report;
+        string plan = Propose($"/services\n/note service-check-{Now} {{result}}", issues);
+        return report + "\n\n" + plan;
+    }
+
+    bool DeclinedSuggestion(string topic) => db.Find("feedback-" + topic)?.Due > Now;
+
+    record Plan(string[] Steps, int Index, string? Findings = null)
     {
         public string Label => $"Step {Index + 1} of {Steps.Length}";
         public string Current => Steps[Index];
     }
 
-    string Propose(string commands)
+    string Propose(string commands, string? findings = null)
     {
         var steps = commands.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (steps.Length == 1) return broker.Suggest(steps[0]);
@@ -21,11 +42,12 @@ sealed partial class Agent
                 !Regex.IsMatch(steps[i - 1], @"^/(health|processes|windows|services|app |research )")))
                 return "Only a local note can use the previous check’s result.";
 
-        var plan = new Plan(steps, 0);
+        var plan = new Plan(steps, 0, findings);
         string notice = broker.Suggest(plan.Current);
         if (broker.PendingId == "") return notice;
         db.Add("plan", "Waiting", JsonSerializer.Serialize(plan), digest: broker.PendingId);
         var outline = string.Join("\n", steps.Select((s, i) => $"{i + 1}. {Broker.Describe(s)}"));
+        if (findings != null) outline += " only if the problem persists.";
         return $"**Here's my plan**\n\n{outline}\n\nPlease review step 1. I’ll ask before each step.";
     }
 
@@ -39,7 +61,7 @@ sealed partial class Agent
     }
 
     // The next approval is created only after the previous operation has a terminal receipt.
-    void FollowUp(string id, string result = "")
+    internal void FollowUp(string id, string result = "")
     {
         var link = db.Rows("kind='plan' and digest=$p0", id).SingleOrDefault();
         if (link == null) return;
@@ -53,6 +75,10 @@ sealed partial class Agent
             db.Remove(link);
             if (step?.Status != "Completed")
                 message = $"{plan.Label} · {step?.Status ?? "Unavailable"}. I stopped the plan here.";
+            else if (plan.Index == 0 && plan.Findings != null && !plan.Findings.Split('\n').Intersect(Tools.Findings(result).Split('\n')).Any())
+                message = Tools.Recovered(plan.Findings, result)
+                    ? "The affected services passed the recheck. I skipped the diagnostic note."
+                    : "I couldn’t reproduce the original finding. I skipped the note and will keep watching.";
             else if (plan.Index + 1 == plan.Steps.Length)
                 message = $"**Plan complete.** I verified all {plan.Steps.Length} steps.\n\n" + string.Join("\n", plan.Steps.Select(s => "✓ " + Broker.Describe(s)));
             else
