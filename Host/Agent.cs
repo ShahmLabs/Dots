@@ -31,21 +31,49 @@ sealed class Agent : IDisposable
         }
         return item with { Detail = detail };
     }
-    public volatile string BotState = "Not connected";
+    volatile string BotState = "Not connected";
+    CancellationTokenSource? bot;
+    string BotFile => Path.Combine(root, "discord.key");
+    public void StartDiscord()
+    {
+        if (!File.Exists(BotFile)) return;
+        var binding = File.ReadAllLines(BotFile);
+        if (binding.Length != 4) { BotState = binding.Length == 2 ? "Channel only" : "Check bot setup"; return; }
+        BotState = "Connecting";
+        bot = new();
+        var token = bot.Token;
+        _ = Task.Run(() => DiscordBot.Listen(this, binding, token));
+    }
+    public void StopDiscord()
+    {
+        lock (sync)
+        {
+            bot?.Cancel();
+            bot?.Dispose();
+            bot = null;
+            if (active == "discord") work?.Cancel();
+            BotState = "Not connected";
+        }
+    }
+    public void ReportDiscord(CancellationToken token, string status)
+    {
+        lock (sync) if (!token.IsCancellationRequested) BotState = status;
+    }
     public bool Allowed { get { lock (sync) return Refresh() == ""; } }
-    public async Task<string?> DiscordReply(string question, bool direct)
+    public async Task<string?> DiscordReply(string question, bool direct, CancellationToken connection)
     {
         Context snapshot;
         CancellationToken ct;
         lock (sync)
         {
-            if (Refresh() != "") return null;
+            if (connection.IsCancellationRequested || Refresh() != "") return null;
             if (string.IsNullOrWhiteSpace(question) || question.Length > 1200 || Tools.Sensitive(question)) return "Please ask a short question without credentials.";
             if (active != "") return "I’m busy. Please ask again shortly.";
             if (direct && question.Equals("status", StringComparison.OrdinalIgnoreCase)) return Status;
             snapshot = context;
             active = "discord";
-            work = new(TimeSpan.FromSeconds(65));
+            work = CancellationTokenSource.CreateLinkedTokenSource(connection);
+            work.CancelAfter(TimeSpan.FromSeconds(65));
             ct = work.Token;
         }
         try
@@ -145,6 +173,17 @@ sealed class Agent : IDisposable
             else if (q.Op is not ("state" or "pair"))
             {
                 if (Refresh() != "") notice = "Paused · " + gate;
+                else if (local && q.Op == "discord-connect")
+                {
+                    if (File.Exists(BotFile)) notice = "Disconnect the current bot first.";
+                    else if (!DiscordChannel.Configure(BotFile, q)) notice = "Check the channel link, user ID and bot token.";
+                    else StartDiscord();
+                }
+                else if (local && q.Op == "discord-disconnect")
+                {
+                    File.Delete(BotFile);
+                    StopDiscord();
+                }
                 else if (q.Op == "code" && local)
                 {
                     if (Endpoint == "") notice = "Remote access is disabled in settings.";
@@ -431,5 +470,5 @@ sealed class Agent : IDisposable
             work = null;
         }
     }
-    public void Dispose() { lock (sync) { work?.Cancel(); db.Dispose(); } }
+    public void Dispose() { lock (sync) { StopDiscord(); work?.Cancel(); db.Dispose(); } }
 }

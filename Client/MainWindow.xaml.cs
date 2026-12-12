@@ -5,6 +5,9 @@ using System.Collections.ObjectModel;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Text.Json;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -176,6 +179,11 @@ public partial class MainWindow : Window
             timer.Interval = TimeSpan.FromMilliseconds(!IsVisible ? 5000 : s.Status is "Queued" or "Investigating" or "Responding" ? 150 : 2000);
             Animate(s.Status);
             Status.Text = s.Status;
+            BotSettings.Visibility = link.Remote ? Visibility.Collapsed : Visibility.Visible;
+            BotStatus.Text = s.DiscordStatus;
+            bool configured = s.DiscordStatus != "Not connected";
+            BotSetup.Visibility = configured ? Visibility.Collapsed : Visibility.Visible;
+            DisconnectBot.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
             Mode.Text = link.Remote ? "Paired to desktop" : "Local desktop";
             Stop.Content = s.Status == "Stopped" && !link.Remote ? "\uE768" : "\uE71A";
             Stop.ToolTip = s.Status == "Stopped" && !link.Remote ? "Resume" : "Emergency stop";
@@ -271,6 +279,7 @@ public partial class MainWindow : Window
     void Navigate(object sender, RoutedEventArgs e) => NavigateTo(int.Parse((string)((Button)sender).Tag));
     void NavigateTo(int i)
     {
+        if (i != 7) BotToken.Clear();
         Tabs.SelectedIndex = i;
         Identity.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed;
         Heading.Text = ((TabItem)Tabs.Items[i]).Header.ToString();
@@ -281,6 +290,30 @@ public partial class MainWindow : Window
     void ToolsClick(object sender, RoutedEventArgs e) { var menu = ((Button)sender).ContextMenu; menu.PlacementTarget = (Button)sender; menu.IsOpen = true; }
     void ChooseTool(object sender, RoutedEventArgs e) => Compose((string)((MenuItem)sender).Tag);
     void Compose(string s) { Input.Text = s; Input.Focus(); Input.CaretIndex = s.Length; }
+    async void ConnectDiscord(object sender, RoutedEventArgs e)
+    {
+        if (link.Remote) return;
+        var match = Regex.Match(ChannelLink.Text.Trim(), @"^https://discord\.com/channels/([0-9]{17,20})/([0-9]{17,20})/?$");
+        if (!match.Success || !Regex.IsMatch(OwnerId.Text.Trim(), @"^[0-9]{17,20}$"))
+        {
+            Notice.Text = "Paste the server channel link and your numeric user ID.";
+            return;
+        }
+        var bytes = Encoding.UTF8.GetBytes(BotToken.Password.Trim());
+        BotToken.Clear();
+        string encrypted;
+        try { encrypted = Convert.ToBase64String(ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser)); }
+        catch (CryptographicException) { Notice.Text = "Windows could not protect the bot token."; return; }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+        string ids = $"{match.Groups[1].Value} {match.Groups[2].Value} {OwnerId.Text.Trim()}";
+        await Call(new("discord-connect", encrypted, ids));
+    }
+    async void DisconnectDiscord(object sender, RoutedEventArgs e)
+    {
+        if (link.Remote || MessageBox.Show(this, "Disconnect Discord and remove the saved bot token from this PC?",
+            "Dots", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        await Call(new("discord-disconnect"));
+    }
     void Dictate(object sender, RoutedEventArgs e)
     {
         if (recognizer != null) { recognizer.RecognizeAsyncCancel(); return; }

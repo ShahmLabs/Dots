@@ -30,6 +30,7 @@ class Connection
             written?.Invoke();
             return await Wire.Read<State>(pipe, 4 * 1024 * 1024, ct);
         }
+        if (q.Op is "discord-connect" or "discord-disconnect") throw new InvalidOperationException();
         var parts = (q.Op == "pair" ? q.Text : Encoding.UTF8.GetString(ProtectedData.Unprotect(await File.ReadAllBytesAsync(FileName, ct), null, DataProtectionScope.CurrentUser))).Split(' ');
         if (parts.Length != 3 || parts[1].Length != 64) throw new InvalidDataException();
         using var tcp = new TcpClient();

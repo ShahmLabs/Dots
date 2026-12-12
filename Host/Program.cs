@@ -17,9 +17,8 @@ var agent = new Agent(root, cfg, monitor.Sample);
 using var exit = new CancellationTokenSource();
 
 var ct = exit.Token;
-string botFile = Path.Combine(root, "discord.key");
-if (File.Exists(botFile) && File.ReadAllLines(botFile) is { Length: 4 } binding)
-    _ = DiscordBot.Listen(agent, binding, ct);
+agent.StartDiscord();
+using var disconnect = ct.Register(agent.StopDiscord);
 var capacity = new SemaphoreSlim(8);
 TcpListener? listener = null;
 X509Certificate2? cert = null;

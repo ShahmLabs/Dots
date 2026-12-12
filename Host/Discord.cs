@@ -9,6 +9,31 @@ static class DiscordChannel
     static readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false })
     { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 256 * 1024 };
 
+    public static bool Configure(string path, Request request)
+    {
+        var ids = request.Id.Split(' ');
+        if (ids.Length != 3 || ids.Any(id => !Regex.IsMatch(id, @"\A[1-9][0-9]{16,19}\z") || !ulong.TryParse(id, out _))) return false;
+        byte[] encrypted;
+        try
+        {
+            encrypted = Convert.FromBase64String(request.Text);
+            var token = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
+            try
+            {
+                if (token.Length is < 20 or > 256 || token.Any(b => b <= 32 || b >= 127)) return false;
+            }
+            finally { CryptographicOperations.ZeroMemory(token); }
+        }
+        catch (Exception ex) when (ex is FormatException or CryptographicException) { return false; }
+        using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        using var writer = new StreamWriter(file);
+        writer.WriteLine(ids[1]);
+        writer.WriteLine(Convert.ToBase64String(encrypted));
+        writer.WriteLine(ids[0]);
+        writer.WriteLine(ids[2]);
+        return true;
+    }
+
     public static Change? Preview(string root, string text)
     {
         string path = Path.Combine(root, "discord.key");

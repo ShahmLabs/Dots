@@ -73,6 +73,18 @@ using (var a = Start())
     }
     Check(Rejected(new("pair", code, "copy")) && Rejected(new("state")), "one-time pairing and unauthorized access");
     Check(a.Handle(new("state", Token: paired.Secret), false).Memory.Length == 1, "paired client synchronized");
+    var botFile = Path.Combine(root, "discord.key");
+    const string ids = "123456789012345678 123456789012345678 123456789012345678";
+    Check(Call("discord-connect", "invalid", ids).Notice.StartsWith("Check") && !File.Exists(botFile), "reject invalid bot setup before saving");
+    var protectedValue = Convert.ToBase64String(System.Security.Cryptography.ProtectedData.Protect(
+        System.Text.Encoding.UTF8.GetBytes("local-fixture-only-00000"), null, System.Security.Cryptography.DataProtectionScope.CurrentUser));
+    Check(a.Handle(new("discord-connect", protectedValue, ids, paired.Secret), false).Notice == "Action unavailable." &&
+        !File.Exists(botFile), "a paired device cannot connect a bot");
+    Check(DiscordChannel.Configure(botFile, new("discord-connect", protectedValue, ids)) &&
+        File.ReadAllLines(botFile).SequenceEqual(new[] { ids.Split(' ')[1], protectedValue, ids.Split(' ')[0], ids.Split(' ')[2] }), "protected Discord binding and channel order");
+    Check(a.Handle(new("discord-disconnect", Token: paired.Secret), false).Notice == "Action unavailable." &&
+        Call("discord-connect", protectedValue, ids).Notice.StartsWith("Disconnect") && File.Exists(botFile), "reject remote disconnect and silent replacement");
+    Check(Call("discord-disconnect").DiscordStatus == "Not connected" && !File.Exists(botFile), "local disconnect forgets the binding");
     Call("revoke", id: Call().Devices.Single().Id);
     Check(Rejected(new("state", Token: paired.Secret)), "revocation");
     var expired = Send("/note expired x").Approvals.Single();
