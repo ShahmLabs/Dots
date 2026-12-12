@@ -290,6 +290,9 @@ using (var agent = Planner())
 }
 const string scan = "**Windows Alerts | Critical Event Monitor**\nLog: Application Alerted events: 0 Routine suppressed: 0 Critical events: 0";
 const string failure = "Event ID: 1026 Source: .NET Runtime Level: Error\nThe process was terminated due to an unhandled exception.";
+Check(DiscordReads.PublicDetail(scan + " " + failure, true, false) == "Windows event 1026 · .NET Runtime · Error · No critical events reported" &&
+    DiscordReads.PublicDetail(scan.Replace("Critical events: 0", "Critical events: 2") + " " + failure, true, false).EndsWith("Critical events reported"),
+    "Windows summaries separate event IDs and critical counts without exposing event text");
 Check(!DiscordBot.Incident(scan) && DiscordBot.Incident(scan.Replace("Critical events: 0", "Critical events: 1")) &&
     DiscordBot.Incident(failure) && DiscordBot.Incident(scan + "\n" + failure) &&
     DiscordBot.Draft(failure).Contains("restart") && !DiscordBot.Incident("Resolved: " + failure),
@@ -312,6 +315,9 @@ using (var agent = Planner())
         await agent.DiscordReply(screenshot + "\n\nMy reply refers to your message: hi!", false, default) == "summary #123456789012345678|True" &&
         await agent.DiscordReply("summarize #system-alerts", true, default) == "summary #system-alerts|False",
         "channel mentions, reply context and private summaries route to Discord before the model");
+    Check(await agent.DiscordReply("/discord preview " + screenshot, true, default) == "summary #123456789012345678|True" &&
+        DiscordReads.Command("/discord preview send hello") == null && DiscordReads.Command("/discord coverage") == "coverage",
+        "private previews use public formatting and accept reads only");
     const string messageUrl = "https://discord.com/channels/123456789012345678/123456789012345678/123456789012345678";
     Check(DiscordReads.Command("reactions on " + messageUrl, true) == "reactions 123456789012345678/123456789012345678/123456789012345678" &&
         DiscordReads.Command("context around " + messageUrl, true) == "context 123456789012345678/123456789012345678/123456789012345678" &&

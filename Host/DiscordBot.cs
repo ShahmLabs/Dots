@@ -175,7 +175,7 @@ static class DiscordBot
                 throw new InvalidOperationException();
             var content = PublicReply(guildId, source, message, text);
             var sent = await room.SendMessageAsync(content, options: new RequestOptions { CancelToken = cancel },
-                allowedMentions: AllowedMentions.None, messageReference: source == AgentChannel ? new MessageReference(message) : null);
+                allowedMentions: AllowedMentions.None, flags: MessageFlags.SuppressEmbeds, messageReference: source == AgentChannel ? new MessageReference(message) : null);
             if (sent.Channel.Id != AgentChannel || sent.Content != content) throw new InvalidDataException();
             return sent;
         }

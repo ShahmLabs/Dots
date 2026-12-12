@@ -47,8 +47,15 @@ sealed partial class Agent : IDisposable
     {
         lock (sync) if (!connection.IsCancellationRequested) readDiscord = read;
     }
-    Task<string> ReadDiscord(string command, CancellationToken ct, bool linksOnly = false) =>
-        readDiscord?.Invoke(command, ct, linksOnly) ?? Task.FromResult("I’m still waiting for Discord to connect. Try again in a moment.");
+    Task<string> ReadDiscord(string command, CancellationToken ct, bool linksOnly = false)
+    {
+        if (command.StartsWith("preview "))
+        {
+            command = command[8..];
+            linksOnly = true;
+        }
+        return readDiscord?.Invoke(command, ct, linksOnly) ?? Task.FromResult("I’m still waiting for Discord to connect. Try again in a moment.");
+    }
 
     public void RegisterReplies(CancellationToken connection, Func<Change, CancellationToken, Task<string>> send)
     {

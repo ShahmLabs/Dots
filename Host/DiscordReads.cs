@@ -9,6 +9,13 @@ static class DiscordReads
     public static bool Sensitive(string text) => Tools.Sensitive(Regex.Replace(text, Link, " "));
     public static string? Command(string text, bool inDiscord = false)
     {
+        const string preview = "/discord preview ";
+        if (text.StartsWith(preview, StringComparison.OrdinalIgnoreCase))
+        {
+            var request = text[preview.Length..].Trim();
+            if (request.StartsWith('/') || request.StartsWith("preview ", StringComparison.OrdinalIgnoreCase)) return null;
+            return Command(request, true) is string read ? "preview " + read : null;
+        }
         bool explicitCommand = text.StartsWith("/discord ", StringComparison.OrdinalIgnoreCase);
         if (explicitCommand) text = text[9..].Trim();
         if (inDiscord) text = text.ReplaceLineEndings(" ");
@@ -33,6 +40,7 @@ static class DiscordReads
         text = Regex.Replace(text, Room, "").Trim();
         if (Regex.IsMatch(text, @"(?i)\b(send|post|delete|edit|react|create|pin|unpin|schedule|monitor|watch|remind|save|ban|kick|rename|move|remove|mute|lock|archive)\b")) return null;
         if (Regex.IsMatch(text, @"(?i)\barchived threads\b")) return "archived" + scope;
+        if (!targeted && Regex.IsMatch(text, @"(?i)^(?:(?:check|verify) )?(?:discord )?(?:coverage|channel access|server access)[?.! ]*$")) return "coverage";
         var simple = Regex.Match(text, @"(?i)^(?:(?:can you |please )?(?:list|show|check|what are)(?: me)? )?(?:(?:the|my|our|discord|server|all|active|upcoming) )*(channels|threads|roles|emojis?|stickers|events|forums|voice|permissions|server|help)[?!. ]*$");
         if (simple.Success && !targeted) return simple.Groups[1].Value.ToLowerInvariant();
         if (inDiscord && Regex.IsMatch(text, @"(?i)\b(what can you do|what (?:tools|commands|features) (?:do you have|are available)|your capabilities)\b")) return "help";
@@ -103,13 +111,16 @@ static class DiscordReads
             (incidents > 0 && recoveries > 0 ? "\nRecovery notices may refer to different issues." : "");
     }
 
-    internal static SocketTextChannel[] Readable(SocketGuild guild) =>
+    static IEnumerable<SocketTextChannel> Visible(SocketGuild guild) =>
         guild.TextChannels.Concat(guild.ThreadChannels).Concat(guild.VoiceChannels)
-            .DistinctBy(r => r.Id).Where(r =>
-            {
-                var permissions = guild.CurrentUser.GetPermissions(r);
-                return permissions.ViewChannel && permissions.ReadMessageHistory;
-            }).ToArray();
+            .DistinctBy(r => r.Id).Where(r => guild.CurrentUser.GetPermissions(r).ViewChannel);
+
+    internal static SocketTextChannel[] Readable(SocketGuild guild) =>
+        Visible(guild).Where(r =>
+        {
+            var permissions = guild.CurrentUser.GetPermissions(r);
+            return permissions.ReadMessageHistory && (r is not SocketVoiceChannel || permissions.Connect);
+        }).ToArray();
 
     public static async Task<string> Read(DiscordSocketClient client, SocketGuild guild, ulong self, ulong owner, string command, CancellationToken ct, bool linksOnly)
     {
@@ -231,6 +242,7 @@ static class DiscordReads
             if (linksOnly && action == "reactions") excerpt = $"{m.Reactions.Sum(r => r.Value.ReactionCount)} reactions";
             if (linksOnly && action == "polls" && poll is { } current)
                 excerpt = current.Results is { } results ? $"{results.AnswerCounts.Sum(a => (long)a.Count)} votes · {(results.IsFinalized ? "final" : "in progress")}" : "Poll · results unavailable";
+            if (linksOnly && action is not ("reactions" or "polls")) excerpt = PublicDetail(excerpt, incident, recovery);
             if (!linksOnly)
             {
                 var source = Regex.Replace($"{m.Author.Username} · #{m.Channel.Name}", @"[\r\n\x60<>@*\[\]]", "");
@@ -241,6 +253,7 @@ static class DiscordReads
             lock (hits) hits.Add((m.Timestamp, $"https://discord.com/channels/{guild.Id}/{m.Channel.Id}/{m.Id}", excerpt, incident, recovery, files.Length, poll != null));
         }
         int count = 0;
+        var verified = new HashSet<ulong>();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(40));
         if (indexed)
@@ -283,6 +296,12 @@ static class DiscordReads
                 {
                     var options = new RequestOptions { CancelToken = limit.Token };
                     IEnumerable<IMessage> messages;
+                    if (action == "coverage")
+                    {
+                        await room.GetMessagesAsync(1, options: options).FlattenAsync();
+                        lock (verified) verified.Add(room.Id);
+                        return;
+                    }
                     if (action == "context")
                         messages = await room.GetMessagesAsync(messageId, Direction.Around, 5, options: options).FlattenAsync();
                     else if (messageId != 0)
@@ -297,6 +316,23 @@ static class DiscordReads
                 }
                 catch (Exception) when (!ct.IsCancellationRequested) { }
             });
+            if (action == "coverage")
+            {
+                var visible = Visible(guild).ToArray();
+                var agent = guild.GetTextChannel(DiscordBot.AgentChannel);
+                bool post = agent != null && guild.CurrentUser.GetPermissions(agent).SendMessages;
+                var report = $"History requests succeeded in {verified.Count}/{visible.Length} visible channels and active threads. " +
+                    (post ? "Send Messages is enabled in #agent." : "I need Send Messages in #agent.");
+                if (!linksOnly)
+                    foreach (var room in visible.Where(r => !verified.Contains(r.Id)).Take(10))
+                    {
+                        var p = guild.CurrentUser.GetPermissions(room);
+                        var reason = !p.ReadMessageHistory ? "missing Read Message History" :
+                            room is SocketVoiceChannel && !p.Connect ? "missing Connect for voice chat" : "history request failed";
+                        report += $"\n• [#{room.Name}](https://discord.com/channels/{guild.Id}/{room.Id}) · {reason}";
+                    }
+                return report;
+            }
             if (count == 0) return "I couldn’t read Discord history this time. Please check my connection and channel permissions.";
             scope = scoped && selected.Length == 1 ? "" : $" Checked {count}/{selected.Length} channels and threads.";
         }
@@ -308,13 +344,16 @@ static class DiscordReads
         if (action == "summary")
         {
             var important = recent.Where(x => x.incident || x.recovery)
-                .DistinctBy(x => PublicDetail(x.excerpt, x.incident, x.recovery)).Take(3);
+                .DistinctBy(x => linksOnly ? x.excerpt : PublicDetail(x.excerpt, x.incident, x.recovery)).Take(3);
             shown = important.Concat(recent).DistinctBy(x => x.url).Take(3);
             if (linksOnly)
             {
-                var groups = recent.GroupBy(x => PublicDetail(x.excerpt, x.incident, x.recovery))
-                    .Where(g => g.Count() > 1 && g.Key != "Message").OrderByDescending(g => g.Count()).Take(3);
-                foreach (var group in groups) headline += $"\n• {group.Key} ×{group.Count()}";
+                var groups = recent.GroupBy(x => x.excerpt).OrderByDescending(g => g.Any(x => x.incident || x.recovery))
+                    .ThenByDescending(g => g.Count()).ToArray();
+                shown = groups.Take(3).Select(g => g.First());
+                if (groups.All(g => g.Key.StartsWith("Windows event ")))
+                    headline = $"**{recent.Length} Windows reports** · {groups.Length} distinct event groups";
+                if (groups.Length > 3) headline += "\nShowing the three most frequent alert groups first.";
             }
             else
             {
@@ -327,8 +366,9 @@ static class DiscordReads
         string result = headline + scope;
         foreach (var x in shown)
         {
-            var detail = linksOnly && action is not ("reactions" or "polls") ? PublicDetail(x.excerpt, x.incident, x.recovery) : x.excerpt;
-            string row = $"\n\n{x.time.LocalDateTime:MMM d, HH:mm} · {detail}\nRefrence: {x.url}";
+            int repeats = linksOnly && action == "summary" ? recent.Count(y => y.excerpt == x.excerpt) : 1;
+            string label = repeats > 1 ? $"{repeats} reports · latest " : "";
+            string row = $"\n\n{x.excerpt}\n{label}{x.time.LocalDateTime:MMM d, HH:mm}\nRefrence: {x.url}";
             if (result.Length + row.Length > 1850) break;
             result += row;
         }
@@ -337,6 +377,22 @@ static class DiscordReads
 
     internal static string PublicDetail(string body, bool incident, bool recovery)
     {
+        if (!recovery && Regex.IsMatch(body, @"(?i)\bWindows\b|\bEvent ID\b.*\bLevel\b"))
+        {
+            var ids = Regex.Matches(body, @"(?i)\bevent\s+id\W{1,12}(\d{1,5})\b")
+                .Select(m => m.Groups[1].Value).Distinct().Take(3).ToArray();
+            if (ids.Length > 0)
+            {
+                var source = Regex.Match(body, @"(?i)\bsource\W{1,12}(\.NET Runtime|Application Error|Windows Error Reporting|Application Hang|Kernel-Power|Service Control Manager|Disk|WHEA-Logger)\b").Groups[1].Value;
+                var severity = Regex.Match(body, @"(?i)\blevel\W{1,12}(Error|Warning|Information|Critical)\b").Groups[1].Value;
+                var critical = Regex.Match(body, @"(?i)\bcritical events\W{1,12}(\d{1,6})\b").Groups[1].Value;
+                var label = "Windows event " + string.Join(", ", ids);
+                if (source != "") label += " · " + source;
+                if (severity != "") label += " · " + severity;
+                if (critical != "") label += critical == "0" ? " · No critical events reported" : " · Critical events reported";
+                return label;
+            }
+        }
         var topic = string.Join(" / ", Regex.Matches(body, @"(?i)\b(Windows|Kuma|Ollama|AWAC|Docker|CPU|GPU|RAM|disk|backup|database|network|API|deployment|update|Outlook|WhatsApp|Discord|DNS|latency|storage|memory|timeout|crash|exception|restart|payment|meeting|release|maintenance|image|video|audio|voice message|files|stickers|forwarded message|embedded media)\b")
             .Select(m => m.Value).Distinct(StringComparer.OrdinalIgnoreCase).Take(3));
         var code = Regex.Match(body, @"(?i)\b(?:HTTP|status code)\s*[:=]?\s*([45]\d\d)\b").Groups[1].Value;
@@ -353,7 +409,7 @@ static class DiscordReads
         • messages from @someone, mentions:me, replies to a message link
         • summarize #channel yesterday, before:YYYY-MM-DD, on:YYYY-MM-DD
         • channels, threads, archived threads #channel, forums, voice, permissions #channel
-        • server, roles, events, emojis, stickers
+        • server, coverage, roles, events, emojis, stickers
         • Paste a message link or ask for context around it.
         • Reply to a public search with next page or previous page.
 
