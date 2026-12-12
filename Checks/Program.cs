@@ -1,0 +1,116 @@
+using System.Text.Json;
+
+var root = Path.Combine(Path.GetTempPath(), "Dots-" + Guid.NewGuid());
+var cfg = new Settings { Inference = false };
+var models = Tools.Priority;
+Check(Tools.SelectModel(models.Reverse()) == models[0], "27B first");
+Check(Tools.SelectModel([models[3], models[2]]) == models[2], "9B before 4B");
+Check(Tools.SelectModel([models[3]]) == models[3] && Tools.SelectModel(["unknown"]) == null, "4B or no inference");
+var context = new Context(false, false, false, 8192, "", true, false, 5, 0);
+Agent Start() => new(root, cfg, () => context);
+static void Check(bool ok, string label)
+{
+    if (!ok) throw new Exception(label);
+    Console.WriteLine("PASS " + label);
+}
+string path = Path.Combine(root, "Notes", "meeting.txt");
+string dbFile = Path.Combine(root, "dots.db");
+string backup = "", created = "";
+using (var a = Start())
+{
+    State Call(string op = "state", string text = "", string id = "", string digest = "") => a.Handle(new(op, text, id, "", digest), true);
+    State Send(string text) => Call("send", text);
+    State Decide(Item item, string op = "approve") => Call(op, "", item.Id, item.Digest);
+    Check(Send("/note ../escape foo").Approvals.Length == 0 && Send("/skill unsafe /delete").Approvals.Length == 0, "path and skill boundary");
+    Check(Send("/remember password=hunter2").Memory.Length == 0, "sensitive input refused");
+    var proposal = Send("/note meeting draft").Approvals.Single();
+    Check(Decide(proposal, "deny").Approvals.Length == 0 && !File.Exists(path), "denial");
+    Check(Decide(proposal).Approvals.Length == 0 && !File.Exists(path), "replay after denial");
+    proposal = Send("/note meeting approved").Approvals.Single();
+    Check(Decide(proposal with { Digest = "tampered" }).Approvals.Length == 1 && !File.Exists(path), "wrong digest");
+    context = context with { Locked = true };
+    Check(Decide(proposal).Status == "Locked" && !File.Exists(path), "lock blocks execution");
+    context = context with { Locked = false, Gaming = true };
+    Check(Decide(proposal).Status == "Gaming" && !File.Exists(path), "gaming blocks execution");
+    context = context with { Gaming = false };
+    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+    File.WriteAllText(path, "user");
+    Check(Decide(proposal).Approvals.Length == 0 && File.ReadAllText(path) == "user", "changed target preserved");
+    File.Delete(path);
+    proposal = Send("/note meeting approved").Approvals.Single();
+    created = proposal.Id;
+    var results = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Task.Run(() => Decide(proposal))));
+    Check(results.Count(x => x.Notice == "Change verified.") == 1 && File.ReadAllText(path) == "approved", "concurrent approval executes once");
+    var undo = Send("/undo " + proposal.Id).Approvals.Single();
+    Check(Decide(undo).Notice == "Change verified." && !File.Exists(path), "approved archive rollback");
+    var skill = Send("/skill daily /health").Approvals.Single();
+    Decide(skill, "deny");
+    Check(!Directory.Exists(Path.Combine(root, "Skills")), "rejected skill stays inactive");
+    Decide(Send("/skill daily /health").Approvals.Single());
+    Send("/run daily");
+    Check(Send("/health").Notice == "Already queued.", "deduplication");
+    a.Tick();
+    for (int i = 0; i < 100 && Call().Status == "Investigating"; i++) await Task.Delay(25);
+    Check(Call().Chat.Last().Body.Contains("RAM available"), "approved skill readback");
+    var m = Send("/remember morning coffee").Memory.Single();
+    Call("edit", "morning tea", m.Id);
+    using (var db = new Store(dbFile)) Check(db.Recall("tea") == "morning tea" && db.Recall("coffee") == "", "memory correction and retrieval");
+    a.Endpoint = "test";
+    var code = Call("code").Secret.Split(' ').Last();
+    var paired = a.Handle(new("pair", code, "laptop"), false);
+    bool Rejected(Request q)
+    {
+        try { a.Handle(q, false); return false; } catch (UnauthorizedAccessException) { return true; }
+    }
+    Check(Rejected(new("pair", code, "copy")) && Rejected(new("state")), "one-time pairing and unauthorized access");
+    Check(a.Handle(new("state", Token: paired.Secret), false).Memory.Length == 1, "paired client synchronized");
+    Call("revoke", id: Call().Devices.Single().Id);
+    Check(Rejected(new("state", Token: paired.Secret)), "revocation");
+    var expired = Send("/note expired x").Approvals.Single();
+    using (var db = new Store(dbFile)) db.Run("update entries set due=0 where id=$p0", expired.Id);
+    Check(Decide(expired).Tasks.Any(t => t.Title.StartsWith("Expired")), "expiration");
+    Send("/health");
+    Call("stop");
+    Check(Call().Status == "Stopped" && Call().Tasks.First().Title.StartsWith("Cancelled"), "emergency stop");
+    Call("resume");
+    Call("pause");
+    Check(Send("/health").Status == "Paused" && Call("cancel", id: "pause").Status == "Paused", "pause persists until explicit resume");
+    Call("resume");
+    Call("profile", "Use short replies", "Birch");
+    Send("/every 10 /health");
+    Send("/in 5 coffee");
+    Check(Call().Scheduled?.Length == 2, "one-time and recurring schedules");
+    using (var db = new Store(dbFile))
+    {
+        var broker = new Broker(db, root, () => true, _ => throw new Exception("Unexpected execution"));
+        broker.Suggest("/delete all");
+        broker.Suggest("/every 5 /run script");
+        Check(Call().Approvals.Length == 0, "untrusted commands cannot run or schedule arbitrary tools");
+        broker.Suggest("/in 15 bring keys");
+        Check(Call().Scheduled?.Length == 2, "model suggestion is pending only");
+        Check(Decide(Call().Approvals.Single()).Scheduled?.Length == 3, "approved model reminder");
+        broker.Suggest("/remember hello");
+        Check(Decide(Call().Approvals.Single(), "deny").Memory.Length == 1, "denied model memory");
+    }
+    var newCode = Call("code").Secret.Split(' ').Last();
+    a.Handle(new("pair", newCode, "test"), false);
+    Send("/note pending approval");
+    Call("backup");
+    backup = Directory.GetFiles(root, "backup-*.db").Single();
+    using var store = new Store(dbFile);
+    store.Run("update entries set status='Executing' where id=$p0", proposal.Id);
+}
+using (var a = Start())
+{
+    var state = a.Handle(new("state"), true);
+    Check(!File.Exists(path) && state.Tasks.Single(t => t.Id == created).Title.StartsWith("Failed"), "restart reconciles missing target without replay");
+    Check(a.Handle(new("forget", Id: state.Memory.Single().Id), true).Memory.Length == 0, "memory deletion");
+}
+File.Copy(backup, dbFile, true);
+using (var a = Start())
+{
+    var state = a.Handle(new("state"), true);
+    Check(state.Scheduled?.Length == 0 && state.Devices.Length == 0 && state.Name == "Birch", "restore invalidates devices and timers, keeps profile");
+    Check(state.Memory.Single().Body == "morning tea" && state.Approvals.Length == 0 && state.Tasks.Length > 0, "backup restore");
+}
+Directory.Delete(root, true);

@@ -1,0 +1,176 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using static Store;
+
+record Change(string Kind, string Name, string Content, string Before)
+{
+    public string Json => JsonSerializer.Serialize(new[] { Kind, Name, Content, Before });
+    public static Change Parse(Entry e)
+    {
+        var v = JsonSerializer.Deserialize<string[]>(e.Body)!;
+        return new(v[0], v[1], v[2], v[3]);
+    }
+    public string Digest(string id, long due) => Hash($"{id}|{due}|{Json}");
+}
+
+class Broker(Store db, string root, Func<bool> allowed, Func<string, string> apply)
+{
+    string Target(Change c) => Path.Combine(root, c.Kind == "Skill" ? "Skills" : "Notes", c.Name + ".txt");
+    static string Version(string path)
+    {
+        if (!File.Exists(path)) return "absent";
+        var info = new FileInfo(path);
+        if (info.Length > 8192 || info.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new IOException();
+        return Hash(File.ReadAllText(path));
+    }
+    public string Propose(string kind, string input)
+    {
+        var v = input.Split(' ', 2, StringSplitOptions.TrimEntries);
+        if (v.Length != 2 || !Regex.IsMatch(v[0], @"^[a-zA-Z0-9_-]{1,40}$") ||
+            Regex.IsMatch(v[0], "^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$", RegexOptions.IgnoreCase) || v[1] == "")
+            return "Use a short filename without an extension, then a space and the content.";
+        if (kind == "Skill" && !ValidSkill(v[1])) return "Skills can use /health, /processes or /services only.";
+        var c = new Change(kind, v[0], v[1], "absent");
+        if (Version(Target(c)) != "absent") return "That name already exists. Choose another.";
+        return Queue(c);
+    }
+    public static bool ValidSkill(string value) => value is "/health" or "/processes" or "/services";
+    public string Focus(string input)
+    {
+        if (!int.TryParse(input, out var pid) || pid <= 0) return "Use /focus PID with a window from /windows.";
+        try
+        {
+            string state = Tools.WindowState(pid);
+            return Queue(new("Focus", state.Split('|')[0], pid.ToString(), state));
+        }
+        catch (Exception) { return "Window unavailable."; }
+    }
+    public string Undo(string id)
+    {
+        if (db.Find(id) is not { Kind: "task", Status: "Completed" } entry || entry.Digest.Length != 64) return "Choose a completed creation.";
+        var c = Change.Parse(entry);
+        if (c.Kind is not ("Note" or "Skill") || c.Before != "absent" || Version(Target(c)) != Hash(c.Content)) return "Target has changed.";
+        return Queue(c with { Before = Hash(c.Content) });
+    }
+    public string Suggest(string command)
+    {
+        if (command.StartsWith("/note ")) return Propose("Note", command[6..]);
+        if (command.StartsWith("/remember ") && command[10..].Trim() != "")
+            return Queue(new("Memory", "Save preference", command, "internal"));
+        if (Regex.IsMatch(command, @"^/(in|every) ([1-9][0-9]{0,3}) (/(health|services|processes)|[^/\s].*)$") &&
+            int.Parse(command.Split(' ')[1]) <= 1440)
+            return Queue(new("Schedule", "Schedule work", command, "internal"));
+        return "I couldn't validate the suggested command. Try /help.";
+    }
+    string Queue(Change c)
+    {
+        if (db.Scalar("select count(*) from entries where kind='approval'") == "16") return "Too many pending changes.";
+        if (db.Rows("kind='approval'").Any(e => e.Body == c.Json)) return "Already awaiting approval.";
+        var id = Random(8);
+        long due = Now + 300;
+        db.Add("approval", "Pending", c.Json, due, c.Digest(id, due), id);
+        return "Review the exact change in Approvals.";
+    }
+    public Item Preview(Entry e)
+    {
+        var c = Change.Parse(e);
+        bool add = c.Before == "absent";
+        if (c.Kind == "Focus")
+            return new(e.Id, "Switch to " + c.Name, $"Desktop window · PID {c.Content}\nBring this app forward. Its content may become visible. Switch back with Alt+Tab.\n{e.Id} · Expires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}", e.Digest);
+        if (c.Before == "internal")
+        {
+            string effect = c.Kind == "Memory" ? "Adds a fact to local memory. Remove it in Memory." :
+                "Starts a timer on the desktop. Cancel future runs in Scheduled.";
+            return new(e.Id, c.Name, $"Proposed by your dot · {e.Id}\n{effect}\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest);
+        }
+        var action = add ? "Create" : "Archive";
+        var detail = add ? "Creates a new local file. Other local apps may read it. Reverse with /undo " + e.Id + "." :
+            "Moves this exact file into Archive. The original path will disappear. Restore manually from " + Archive(e) + ".";
+        return new(e.Id, action + " " + c.Kind + " · " + c.Name,
+            $"Local change · {e.Id}\n{action} {Target(c)}\n{detail}\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest);
+    }
+    string Archive(Entry e) => Path.Combine(root, "Archive", e.Id + ".txt");
+    public void Expire()
+    {
+        foreach (var e in db.Rows("kind='approval' and due<=$p0", Now)) db.Move(e, "Expired");
+    }
+    public string Decide(Request req)
+    {
+        if (db.Find(req.Id) is not { Kind: "approval" } e || e.Digest != req.Digest) return "Request unavailable or changed.";
+        if (req.Op == "deny") { db.Move(e, "Denied"); return "Denied. No action taken."; }
+        var c = Change.Parse(e);
+        if (req.Op != "approve" || c.Digest(e.Id, e.Due) != req.Digest || e.Due <= Now || !allowed())
+            return "Approval unavailable.";
+        if (c.Kind == "Focus")
+        {
+            db.Move(e, "Executing");
+            bool ok = false;
+            try { ok = allowed() && Tools.Focus(int.Parse(c.Content), c.Before); }
+            catch (Exception) { }
+            db.Move(e, ok ? "Completed" : "Failed");
+            return ok ? "Window focused." : "Windows blocked focus or the target changed.";
+        }
+        if (c.Before == "internal" && c.Kind is "Memory" or "Schedule")
+        {
+            if (!Regex.IsMatch(c.Content, @"^/(remember|every|in) ")) return "Invalid command.";
+            string result = "";
+            db.Atomic(() =>
+            {
+                db.Audit(e.Id, "Approved " + e.Digest);
+                result = apply(c.Content);
+                db.Move(e, result is "Scheduled." or "Remembered." ? "Completed" : "Failed");
+            });
+            return result;
+        }
+        var path = Target(c);
+        bool add = c.Before == "absent";
+        var stage = Path.Combine(root, "Staging", e.Id + ".tmp");
+        try
+        {
+            if (c.Kind is not ("Note" or "Skill") || (c.Kind == "Skill" && !ValidSkill(c.Content))) throw new InvalidDataException();
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (File.GetAttributes(Path.GetDirectoryName(path)!).HasFlag(FileAttributes.ReparsePoint)) throw new IOException();
+            if (add)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(stage)!);
+                using var writer = new StreamWriter(new FileStream(stage, FileMode.CreateNew));
+                writer.Write(c.Content);
+            }
+            else Directory.CreateDirectory(Path.GetDirectoryName(Archive(e))!);
+            if (!allowed() || e.Due <= Now || Version(path) != c.Before)
+            {
+                db.Move(e, "Invalidated");
+                return "State changed. Request invalidated.";
+            }
+            db.Atomic(() => { db.Audit(e.Id, "Approved " + req.Digest); db.Move(e, "Executing"); });
+            if (add) File.Move(stage, path);
+            else File.Move(path, Archive(e));
+            db.Move(e, "Verifying");
+            return Verify(e);
+        }
+        catch (Exception)
+        {
+            db.Move(e, "Failed · inspect target");
+            return "Could not verify change. Check the target before retrying.";
+        }
+        finally { if (File.Exists(stage)) File.Delete(stage); }
+    }
+    public string Verify(Entry e)
+    {
+        var c = Change.Parse(e);
+        if (c.Kind is not ("Note" or "Skill")) { db.Move(e, "Interrupted"); return "No replay."; }
+        var version = Version(Target(c));
+        bool ok = c.Before == "absent" ? version == Hash(c.Content) : version == "absent" && Version(Archive(e)) == c.Before;
+        db.Move(e, ok ? "Completed" : "Failed · inspect target");
+        return ok ? "Change verified." : "Could not verify change.";
+    }
+    public string? Skill(string name)
+    {
+        if (!Regex.IsMatch(name, @"^[a-zA-Z0-9_-]{1,40}$")) return null;
+        var path = Path.Combine(root, "Skills", name + ".txt");
+        if (!File.Exists(path)) return null;
+        var value = File.ReadAllText(path);
+        return ValidSkill(value) && db.Rows("kind='task' and status='Completed' and digest<>''")
+            .Any(e => e.Body == new Change("Skill", name, value, "absent").Json) ? value : null;
+    }
+}

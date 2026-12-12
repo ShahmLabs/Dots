@@ -1,0 +1,12 @@
+bin/
+obj/
+dist/
+*.log
+.gradle/
+build/
+local.properties
+*.user
+*.db*
+*.pfx
+*.jks
+settings.json
