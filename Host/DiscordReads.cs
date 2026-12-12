@@ -37,7 +37,11 @@ static class DiscordReads
         if (simple.Success && !targeted) return simple.Groups[1].Value.ToLowerInvariant();
         if (inDiscord && Regex.IsMatch(text, @"(?i)\b(what can you do|what (?:tools|commands|features) (?:do you have|are available)|your capabilities)\b")) return "help";
         var summary = Regex.IsMatch(text, @"(?i)\b(summari[sz]e|summary|recap|catch me up|what happened|what did i miss|tldr)\b");
-        var filter = Regex.Match(text, @"(?i)\b(pins|pinned|files|attachments|links|polls|reactions)\b").Value.ToLowerInvariant();
+        var filter = Regex.Match(text, @"(?i)\b(pins|pinned|files|attachments|links|polls|reactions|images|photos|videos|audio|voice messages|forwards|forwarded|embeds|sticker messages)\b").Value.ToLowerInvariant();
+        if (filter == "photos") filter = "images";
+        if (filter == "forwarded") filter = "forwards";
+        if (filter == "voice messages") filter = "voice-notes";
+        if (filter == "sticker messages") filter = "sticker-messages";
         if (filter == "pinned") filter = "pins";
         if (filter == "attachments") filter = "files";
         if (link.Success && link.Groups[3].Success)
@@ -76,6 +80,19 @@ static class DiscordReads
         text = Regex.Replace(text, @"(?i)\b(?:from|by)\s+(?=me\b|bots?\b|webhooks?\b|<@)", "from:");
         text = Regex.Replace(text, @"(?i)\b(?:mentioning|mentions)\s+(?=me\b|<@)", "mentions:");
         return Regex.Replace(text, @"(?i)\b(after|before|on)\s+(?=\d{4}-\d{2}-\d{2})", "$1:");
+    }
+
+    internal static string MediaType(string? mime, string name)
+    {
+        var family = mime?.Split('/')[0].ToLowerInvariant();
+        if (family is "audio" or "image" or "video") return family;
+        return Path.GetExtension(name).ToLowerInvariant() switch
+        {
+            ".jpg" or ".jpeg" or ".webp" or ".png" or ".gif" or ".avif" => "image",
+            ".mov" or ".webm" or ".mp4" or ".mkv" => "video",
+            ".mp3" or ".ogg" or ".m4a" or ".flac" or ".wav" or ".opus" => "audio",
+            _ => "file"
+        };
     }
 
     internal static string Summary(int total, int incidents, int recoveries, int files, int polls)
@@ -169,6 +186,18 @@ static class DiscordReads
         {
             if (m.Author.Id == self && messageId == 0 && !indexed) return;
             var poll = (m as IUserMessage)?.Poll;
+            var parts = DiscordBot.Parts(m).ToArray();
+            var files = parts.SelectMany(p => p.Attachments).Where(a => !a.Ephemeral &&
+                !a.Flags.HasFlag(AttachmentFlags.IsSpoiler) && !a.Filename.StartsWith("SPOILER_", StringComparison.OrdinalIgnoreCase)).ToArray();
+            var embeds = parts.SelectMany(p => p.Embeds).ToArray();
+            var stickers = parts.SelectMany(p => p.Stickers).ToArray();
+            bool voice = parts.Any(p => p.Flags?.HasFlag(MessageFlags.VoiceMessage) == true);
+            bool HasMedia(string type) => files.Any(a => MediaType(a.ContentType, a.Filename) == type);
+            if (action == "images" && !HasMedia("image") && !embeds.Any(e => e.Image.HasValue) ||
+                action == "videos" && !HasMedia("video") && !embeds.Any(e => e.Video.HasValue) ||
+                action == "audio" && !HasMedia("audio") && !voice || action == "voice-notes" && !voice ||
+                action == "embeds" && embeds.Length == 0 || action == "forwards" && parts.Length < 2 ||
+                action == "sticker-messages" && stickers.Length == 0) return;
             string body = DiscordBot.Body(m);
             if (poll is { } vote)
             {
@@ -180,18 +209,25 @@ static class DiscordReads
                 });
                 body = $"Poll · {vote.Question.Text} · {string.Join(", ", answers)} " + body;
             }
-            if (m.Attachments.Count > 0) body += " Files · " + string.Join(", ", m.Attachments.Select(a => a.Filename));
-            if (m.Stickers.Count > 0) body += " Stickers · " + string.Join(", ", m.Stickers.Select(s => s.Name));
+            if (files.Length > 0) body = (voice ? "Voice message" : "Files") + " · " + string.Join(", ", files.Select(a =>
+                $"{a.Filename} ({a.Size:N0} bytes)" + (string.IsNullOrWhiteSpace(a.Description) ? "" : $" · {a.Description}"))) + " " + body;
+            if (stickers.Length > 0) body += " Stickers · " + string.Join(", ", stickers.Select(s => s.Name));
+            if (string.IsNullOrWhiteSpace(body) && embeds.Length > 0) body = "Embedded media";
             if (m.Reactions.Count > 0 && action is "reactions" or "message")
                 body = "Reactions · " + string.Join(", ", m.Reactions.Select(r => $"{r.Key.Name} ×{r.Value.ReactionCount}")) + " · " + body;
             bool incident = DiscordBot.Incident(body) || Regex.IsMatch(body, @"(?i)Kuma\s*\|\s*Down\b");
             bool recovery = Regex.IsMatch(body, @"(?i)\b(resolved|recovered|back online|restored|fixed|up again)\b|Kuma\s*\|\s*Up\b");
             if (Sensitive(body) || string.IsNullOrWhiteSpace(body) ||
-                action == "alerts" && !incident || action == "files" && m.Attachments.Count == 0 ||
+                action == "alerts" && !incident || action == "files" && files.Length == 0 ||
                 action == "links" && !Regex.IsMatch(body, @"https?://") || action == "polls" && poll == null ||
                 action == "reactions" && m.Reactions.Count == 0) return;
             string excerpt = Regex.Replace(Regex.Replace(body, @"<[@#][!&]?\d+>|\b\d{17,20}\b|[*\x60_\[\]<>|]", " "), @"\s+", " ").Trim();
             if (excerpt.Length == 0) return;
+            if (linksOnly && files.Length > 0 && action is not ("reactions" or "polls"))
+            {
+                var kinds = files.GroupBy(a => MediaType(a.ContentType, a.Filename));
+                excerpt = string.Join(", ", kinds.Select(g => $"{g.Count()} {g.Key}")) + " · " + excerpt;
+            }
             if (linksOnly && action == "reactions") excerpt = $"{m.Reactions.Sum(r => r.Value.ReactionCount)} reactions";
             if (linksOnly && action == "polls" && poll is { } current)
                 excerpt = current.Results is { } results ? $"{results.AnswerCounts.Sum(a => (long)a.Count)} votes · {(results.IsFinalized ? "final" : "in progress")}" : "Poll · results unavailable";
@@ -202,7 +238,7 @@ static class DiscordReads
             }
             int max = action == "message" ? 1400 : 180;
             if (excerpt.Length > max) excerpt = excerpt[..max] + "…";
-            lock (hits) hits.Add((m.Timestamp, $"https://discord.com/channels/{guild.Id}/{m.Channel.Id}/{m.Id}", excerpt, incident, recovery, m.Attachments.Count, poll != null));
+            lock (hits) hits.Add((m.Timestamp, $"https://discord.com/channels/{guild.Id}/{m.Channel.Id}/{m.Id}", excerpt, incident, recovery, files.Length, poll != null));
         }
         int count = 0;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -211,7 +247,7 @@ static class DiscordReads
         {
             var term = action == "replies" ? $"reply:{messageId} {parts.ElementAtOrDefault(2)}" : scoped ? parts[2] : command[(action.Length + 1)..];
             if (action.StartsWith("history-")) action = action[8..];
-            var query = DiscordSearch.Parse(term, owner, action is "summary" or "alerts" or "files" or "links" or "polls" ? 25 : 5, out int page);
+            var query = DiscordSearch.Parse(term, owner, action is "search" or "replies" or "reactions" or "pins" ? 5 : 25, out int page);
             if (query == null) return "Check the search filters. Use a user mention, a valid page and dates like before:2026-12-01.";
             if (scoped) query.ChannelIds = selected.Select(c => c.Id).ToArray();
             if (action == "pins") query.IsPinned = true;
@@ -301,7 +337,7 @@ static class DiscordReads
 
     internal static string PublicDetail(string body, bool incident, bool recovery)
     {
-        var topic = string.Join(" / ", Regex.Matches(body, @"(?i)\b(Windows|Kuma|Ollama|AWAC|Docker|CPU|GPU|RAM|disk|backup|database|network|API|deployment|update|Outlook|WhatsApp|Discord|DNS|latency|storage|memory|timeout|crash|exception|restart|payment|meeting|release|maintenance)\b")
+        var topic = string.Join(" / ", Regex.Matches(body, @"(?i)\b(Windows|Kuma|Ollama|AWAC|Docker|CPU|GPU|RAM|disk|backup|database|network|API|deployment|update|Outlook|WhatsApp|Discord|DNS|latency|storage|memory|timeout|crash|exception|restart|payment|meeting|release|maintenance|image|video|audio|voice message|files|stickers|forwarded message|embedded media)\b")
             .Select(m => m.Value).Distinct(StringComparer.OrdinalIgnoreCase).Take(3));
         var code = Regex.Match(body, @"(?i)\b(?:HTTP|status code)\s*[:=]?\s*([45]\d\d)\b").Groups[1].Value;
         return (topic == "" ? "" : topic + " · ") + (recovery ? "Recovery notice" : incident ? "Possible incident" : "Message") +
@@ -312,6 +348,7 @@ static class DiscordReads
         **Discord reads**
         • summarize #channel, alerts #channel, read #channel
         • search #channel words, pins, files, links, polls, reactions
+        • images, videos, audio, voice messages, embeds, forwards, sticker messages
         • search from:me after:2026-01-01 page:2
         • messages from @someone, mentions:me, replies to a message link
         • summarize #channel yesterday, before:YYYY-MM-DD, on:YYYY-MM-DD

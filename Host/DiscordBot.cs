@@ -25,8 +25,52 @@ static class DiscordBot
     static readonly Regex Problem = new(@"\b(outage|unreachable|unavailable|offline|crash(?:ed|ing)?|broken|failed|failing|failure|critical|timed? out|timeout|not working|(?:server|service|site|app|api|website|bot|database) (?:is )?down|(?:http |error )50[0234]|50[0234] error)\b|متعطل|مش شغال|عطل|توقف عن العمل", RegexOptions.IgnoreCase);
     static readonly Regex RoutineText = new(@"(?i)\bcritical event monitor\b|\b(?:critical(?: events)?|failures?|errors?|failed|timeouts?)\W{1,12}0\b|\b(?:no|zero|0)\s+(?:critical events|critical(?! events\b)|failed|failures?|errors?|timeouts?)\b(?!\W{1,12}[1-9])");
     static readonly Regex AppFailure = new(@"(?i)\b(?:unhandled (?:[\w.]+ )?exception|application error|application crash|(?:event )?level\W{1,12}error)\b");
-    internal static string Body(IMessage message) => string.Join("\n", new[] { message.Content }.Concat(
-        message.Embeds.SelectMany(e => new[] { e.Title, e.Description }.Concat(e.Fields.Select(f => $"{f.Name}: {f.Value}"))))).Trim();
+    internal static IEnumerable<string> VisibleText(IMessageComponent component)
+    {
+        switch (component)
+        {
+            case TextDisplayComponent text: yield return text.Content; break;
+            case ContainerComponent { IsSpoiler: not true } box:
+                foreach (var line in box.Components.SelectMany(VisibleText)) yield return line;
+                break;
+            case SectionComponent section:
+                foreach (var line in section.Components.SelectMany(VisibleText)) yield return line;
+                if (section.Accessory is ThumbnailComponent { IsSpoiler: not true } image)
+                    yield return image.Description;
+                break;
+            case MediaGalleryComponent gallery:
+                foreach (var item in gallery.Items.Where(i => !i.IsSpoiler))
+                    yield return item.Description ?? "Media attachment";
+                break;
+            case FileComponent { IsSpoiler: not true } file: yield return file.Name; break;
+        }
+    }
+
+    internal static IEnumerable<IMessage> Parts(IMessage message)
+    {
+        yield return message;
+        if (message is IUserMessage { ForwardedMessages: { } forwarded })
+            foreach (var snapshot in forwarded)
+                if (snapshot.Message != null) yield return snapshot.Message;
+    }
+
+    internal static string Body(IMessage message)
+    {
+        var lines = new List<string?>();
+        foreach (var part in Parts(message))
+        {
+            if (part != message) lines.Add("Forwarded message");
+            lines.Add(part.Content);
+            foreach (var embed in part.Embeds)
+            {
+                lines.AddRange([embed.Author?.Name, embed.Title, embed.Description]);
+                lines.AddRange(embed.Fields.Select(f => $"{f.Name}: {f.Value}"));
+                lines.Add(embed.Footer?.Text);
+            }
+            lines.AddRange(part.Components.SelectMany(VisibleText));
+        }
+        return string.Join("\n", lines.Where(s => !string.IsNullOrWhiteSpace(s))).Trim();
+    }
 
     public static bool Incident(string body) => body.Length is > 0 and <= 4000 && (Problem.IsMatch(RoutineText.Replace(body, "")) || AppFailure.IsMatch(body)) &&
         !Regex.IsMatch(body, @"(?i)\b(resolved|fixed|recovered|back online|no longer|false alarm|test alert)\b") && !Tools.Sensitive(body);
@@ -166,6 +210,9 @@ static class DiscordBot
             }
             if (!agent.Allowed) return Task.CompletedTask;
             string question = Contextualize(Regex.Replace(message.Content, mention, "").Trim(), room.Id);
+            if (question == "" && (message.Attachments.Count > 0 || message.Embeds.Count > 0 ||
+                message is IUserMessage { ForwardedMessages.Count: > 0 }))
+                question = $"https://discord.com/channels/{guildId}/{room.Id}/{message.Id}";
             if (reference != null && !replying && Regex.IsMatch(question, @"(?i)\b(this|that|summari[sz]e|explain|check|read)\b") &&
                 !question.Contains("<#") && !question.Contains("discord.com/channels/"))
                 question += $" https://discord.com/channels/{guildId}/{room.Id}/{reference.Id}";

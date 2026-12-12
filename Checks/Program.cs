@@ -422,6 +422,13 @@ using (var store = new Store(Path.Combine(root, "patterns", "dots.db")))
     agent.Tick();
     Check(Read().Approvals.Length == 0 && Read().Tasks.Any(t => t.Title.StartsWith("Approved")), "approved routine proceeds without another prompt");
 }
+var card = new Discord.ContainerBuilder().AddComponent(new Discord.TextDisplayBuilder().WithContent("Windows application error"));
+Check(DiscordBot.VisibleText(card.Build()).Single() == "Windows application error" &&
+    !DiscordBot.VisibleText(card.WithSpoiler(true).Build()).Any(), "read card text while skipping concealed components");
+Check(DiscordReads.MediaType("image/png", "camera") == "image" && DiscordReads.MediaType(null, "Clip.MP4") == "video" &&
+    DiscordReads.Command("voice messages in #general", true) == "voice-notes #general" &&
+    DiscordReads.Command("images in #ops yesterday", true) == "history-images #ops yesterday" &&
+    DiscordReads.Command("forwarded messages in #news", true) == "forwards #news", "media and forwarded message filters preserve scope");
 Check(DiscordSearch.TurnPage("search #alerts outage from:bots", "next page") == "search #alerts outage from:bots page:2" &&
     DiscordSearch.TurnPage("summary #ops yesterday page:3", "previous") == "summary #ops yesterday page:2" &&
     DiscordSearch.TurnPage("search #ops timeout page:2", "page 5") == "search #ops timeout page:5" &&
