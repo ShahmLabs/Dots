@@ -1,6 +1,6 @@
-# Dots 0.5.5
+# Dots 0.5.6
 
-Dots now explains approved results and uses the desktop pause thresholds for PC health reports. The Android app remains at 0.5.1.
+Discord monitoring distinguishes Windows application failures from routine event scans. The Android app remains at 0.5.1.
 
 ## Start
 

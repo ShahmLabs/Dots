@@ -1,7 +1,7 @@
 param([string]$Gradle='gradle')
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
-$release = Join-Path $PSScriptRoot 'dist\Dots-0.5.5'
+$release = Join-Path $PSScriptRoot 'dist\Dots-0.5.6'
 New-Item -ItemType Directory -Force $release | Out-Null
 dotnet run --project Checks -c Release | Tee-Object -FilePath "$release\checks.txt"
 if ($LASTEXITCODE) { throw 'Checks failed' }
