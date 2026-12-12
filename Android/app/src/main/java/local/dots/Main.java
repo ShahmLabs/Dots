@@ -15,7 +15,8 @@ public class Main extends Activity {
     final ExecutorService io=Executors.newSingleThreadExecutor();
     final Handler handler=new Handler(Looper.getMainLooper());
     Link link;
-    TextView status,name,replyBar,stream;
+    TextView status,name,replyBar;
+    ReplyBody stream;
     ImageView face;
     android.animation.ObjectAnimator motion;
     String lastMotion="";
@@ -58,10 +59,15 @@ public class Main extends Activity {
     void draft(String text){
         if(!tab.equals("Chat") || text.isEmpty())return;
         if(stream==null){
-            stream=label("",16,false);stream.setBackground(shape(0xff2b2b2b,18));
-            stream.setPadding(dp(14),dp(9),dp(14),dp(9));list.addView(stream,-2,-2);
+            stream=new ReplyBody(this,null);
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.setMargins(0,dp(6),dp(32),0);
+            list.addView(stream,p);
         }
-        if(!stream.getText().toString().equals(text)){stream.setText(text);scroll.post(()->scroll.scrollTo(0,list.getHeight()));}
+        if(!text.equals(stream.getTag())){
+            boolean follow=!scroll.canScrollVertically(1);
+            stream.setTag(text);stream.show(text,false,"");
+            if(follow)scroll.post(()->scroll.scrollTo(0,list.getHeight()));
+        }
     }
     Button menu;
     String compose="";
@@ -69,6 +75,7 @@ public class Main extends Activity {
         if(tab.equals("Chat"))compose=input.getText().toString();
         resetReply();tab=page;input.setText(page.equals("Chat")?compose:"");input.setSelection(input.length());
         scroll.scrollTo(0,0);showPage();render();
+        if(tab.equals("Chat"))scroll.post(()->scroll.scrollTo(0,list.getHeight()));
     }
     GradientDrawable shape(int color,int radius){
         GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(dp(radius));bg.setColor(color);return bg;
@@ -79,11 +86,8 @@ public class Main extends Activity {
             TextView time=label(item.optString("Stamp"),12,false);time.setGravity(Gravity.CENTER);time.setTextColor(0xffaaaaaa);list.addView(time);
         }
         String quote=item.optString("Quote");
-        TextView v=label((quote.isEmpty()?"":"↩ "+quote+"\n")+item.optString("Body"),15,false);
-        v.setTextColor(0xffffffff);
-        if(!item.optString("Id").equals("sending"))v.setOnLongClickListener(view->{messageMenu(item,view);return true;});
-        v.setBackground(shape(mine?0xff00a8f2:0xff2b2b2b,20));
-        v.setPadding(dp(14),dp(10),dp(14),dp(10));
+        ReplyBody v=new ReplyBody(this,item.optString("Id").equals("sending")?null:view->{messageMenu(item,view);return true;});
+        v.show(item.optString("Body"),mine,quote);
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);
         p.gravity=mine?Gravity.END:Gravity.START;
         p.setMargins(mine?dp(36):0,dp(6),mine?0:dp(36),dp(6));
@@ -105,7 +109,7 @@ public class Main extends Activity {
     void pages(){
         PopupMenu popup=new PopupMenu(this,menu);
         String[] pages={"Chat","Tasks","Scheduled","Approvals","Memory","Notifications","Device"};
-        for(int i=0;i<pages.length;i++)popup.getMenu().add(0,i,i,i==1?"Activity":pages[i]);
+        for(int i=0;i<pages.length;i++)popup.getMenu().add(0,i,i,i==1?"Activity":i==6?"Settings":pages[i]);
         popup.getMenu().add(0,7,7,state!=null && state.optString("Status").equals("Paused")?"Resume":"Pause");
         popup.setOnMenuItemClickListener(v->{
             if(v.getItemId()==7)send(v.getTitle().toString().toLowerCase(java.util.Locale.ROOT),"",null);
@@ -167,12 +171,21 @@ public class Main extends Activity {
             render();target(getIntent());
         }catch(Exception e){status.setText("Storage unavailable");}
     }
+    EditText field(String title,String value,int lines){
+        list.addView(label(title,15,false));
+        EditText edit=new EditText(this);edit.setTextSize(15);edit.setText(value);
+        edit.setBackground(shape(0xff262626,10));edit.setPadding(dp(12),dp(10),dp(12),dp(10));
+        edit.setSingleLine(lines==1);edit.setMinLines(lines);edit.setGravity(Gravity.TOP);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);
+        list.addView(edit,p);return edit;
+    }
     void render(){
+        boolean follow=tab.equals("Chat") && (!scroll.canScrollVertically(1) || stream!=null && scroll.getScrollY()+scroll.getHeight()>=list.getHeight()-dp(36));
         stream=null;list.removeAllViews();list.setGravity(Gravity.TOP);actions.removeAllViews();input.setEnabled(true);
         name.setText(state==null?"Dot":state.optString("Name","Dot"));
         actions.setBackground(null);
         if(!tab.equals("Chat")){
-            LinearLayout title=row(0);grow(title,label(tab.equals("Tasks")?"Activity":tab,21,true));
+            LinearLayout title=row(0);grow(title,label(tab.equals("Tasks")?"Activity":tab.equals("Device")?(link.paired()?"Settings":"Connect desktop"):tab,21,true));
             if(link.paired()){
                 TextView back=label("Chat  ›",15,false);back.setTextColor(0xff72cfff);
                 back.setOnClickListener(v->go("Chat"));title.addView(back);
@@ -183,28 +196,38 @@ public class Main extends Activity {
         if(tab.equals("Device")){
             if(link.paired()){
                 if(online){
-                    EditText profile=new EditText(this);profile.setText(state.optString("Name"));profile.setHint("Name");list.addView(profile);
-                    EditText instructions=new EditText(this);instructions.setText(state.optString("Instructions"));instructions.setHint("Custom instructions");list.addView(instructions);
-                    list.addView(button("Save profile",()->{
+                    section("Profile");
+                    EditText profile=field("Name",state.optString("Name"),1);
+                    EditText instructions=field("Custom instructions",state.optString("Instructions"),3);
+                    Button save=button("Save profile",()->{
                         JSONObject id=new JSONObject();
                         try{id.put("Id",profile.getText().toString());}catch(JSONException e){return;}
                         send("profile",instructions.getText().toString(),id);
-                    }));
+                    });
+                    save.setBackground(shape(0xff0cb2f6,20));save.setTextColor(0xff101010);
+                    LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(-2,-2);
+                    right.gravity=Gravity.END;list.addView(save,right);
                 }
-                list.addView(button("Forget this host",()->{
+                section("On this device");
+                action("Notifications","›",()->go("Notifications"));
+                section("Desktop connection");
+                TextView forget=label("Forget this host",16,false);forget.setTextColor(0xffff9d98);
+                forget.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Forget this host?")
+                    .setMessage("This clears the chat cache on this phone. You’ll need a new code to reconnect.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Forget",(dialog,which)->{
                     if(waiting)return;
                     Alerts.enable(this,false);alerts.edit().remove("seen").apply();getSystemService(NotificationManager.class).cancelAll();
                     link.clear();compose="";state=null;online=false;status.setText("Unpaired");render();
-                }));
-                action("Notifications","Settings  ›",()->go("Notifications"));
+                }).show());
+                list.addView(forget);
             }else{
-                list.addView(label("On the desktop, open Customize and choose Get code. Paste the full line below.",15,false));
+                list.addView(label("On the desktop, open Settings → Connected devices → Get code. Paste the full line below.",15,false));
                 input.setHint("Address, fingerprint and code");grow(actions,input);
                 actions.addView(button("Pair",()->send("pair",input.getText().toString(),null)));
             }
             return;
         }
-        if(state==null){list.addView(label("Pair with your desktop in Device.",15,false));return;}
+        if(state==null){list.addView(label("Pair with your desktop in Settings.",15,false));return;}
         JSONArray items=state.optJSONArray(tab);
         if(items==null)return;
         if(items.length()==0 && tab.equals("Chat")){
@@ -222,12 +245,28 @@ public class Main extends Activity {
                 }));
                 list.addView(suggestions,-2,-2);
             }
-        }else if(items.length()==0) list.addView(label("No entries",15,false));
+        }else if(items.length()==0){
+            String empty=switch(tab){
+                case "Tasks"->"No activity yet";
+                case "Scheduled"->"Nothing scheduled";
+                case "Approvals"->"Nothing needs approval";
+                default->"No saved memories";
+            };
+            TextView hint=label(empty,15,false);hint.setTextColor(0xffababab);list.addView(hint);
+        }
         for(int i=0;i<items.length();i++){
             JSONObject item=items.optJSONObject(i);
             if(tab.equals("Chat")){bubble(item);continue;}
-            list.addView(label(item.optString("Title"),13,true));list.addView(label(item.optString("Body"),16,false));
-            if(tab.equals("Tasks"))list.addView(label(item.optString("Detail"),13,false));
+            if(i>0){
+                View line=new View(this);line.setBackgroundColor(0xff353535);
+                LinearLayout.LayoutParams divider=new LinearLayout.LayoutParams(-1,1);
+                divider.setMargins(0,dp(12),0,dp(12));list.addView(line,divider);
+            }
+            TextView title=label(item.optString("Title"),13,true);title.setTextColor(0xff88d6ff);list.addView(title);
+            list.addView(label(item.optString("Body"),16,false));
+            if(tab.equals("Tasks") && !item.optString("Detail").isEmpty()){
+                TextView detail=label(item.optString("Detail"),13,false);detail.setTextColor(0xffababab);list.addView(detail);
+            }
             if(!online)continue;
             LinearLayout buttons=row(0);
             if(tab.equals("Approvals")){
@@ -238,7 +277,10 @@ public class Main extends Activity {
             else if(tab.equals("Memory")) buttons.addView(button("Forget",()->send("forget","",item)));
             if(tab.equals("Scheduled") && !item.optString("Title").startsWith("Once"))
                 buttons.addView(button(item.optString("Title").startsWith("Paused")?"Resume":"Pause",()->send("toggle","",item)));
-            list.addView(buttons);
+            if(buttons.getChildCount()>0){
+                if(buttons.getChildCount()>1)buttons.addView(new Space(this),1,new LinearLayout.LayoutParams(dp(8),1));
+                buttons.setGravity(Gravity.END);buttons.setPadding(0,dp(6),0,0);list.addView(buttons);
+            }
         }
         if(tab.equals("Chat")){
             if(state.optJSONArray("Approvals").length()>0)list.addView(button("Review changes",()->go("Approvals")),-2,-2);
@@ -250,7 +292,7 @@ public class Main extends Activity {
             Button submit=button("↑",()->send("send",input.getText().toString(),replying));submit.setEnabled(online);
             submit.setTextColor(0xffffffff);submit.setContentDescription("Send");submit.setTextSize(20);submit.setBackground(shape(0xff0cb2f6,22));
             actions.addView(submit,dp(40),dp(40));
-            scroll.post(()->scroll.scrollTo(0,list.getHeight()));
+            if(follow)scroll.post(()->scroll.scrollTo(0,list.getHeight()));
         }
     }
     void send(String op,String text,JSONObject item){
@@ -274,7 +316,7 @@ public class Main extends Activity {
                     waiting=false;if(chat)sending=false;
                     if(isDestroyed())return;
                     if(next.optBoolean("Unchanged")){draft(next.optString("Draft"));return;}
-                    boolean refresh=!online || !next.toString().equals(previous) || op.equals("send");
+                    boolean refresh=!online || op.equals("send") || !(tab.equals("Device") && op.equals("state")) && !next.toString().equals(previous);
                     if(op.equals("pair"))alerts.edit().remove("seen").apply();
                     Alerts.update(this,next);
                     state=next;previous=next.toString();online=true;

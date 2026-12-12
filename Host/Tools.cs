@@ -24,8 +24,8 @@ static class Tools
     public static string Health(Context c)
     {
         var drives = DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady)
-            .Select(d => $"{d.Name}  {d.AvailableFreeSpace >> 30} GiB free of {d.TotalSize >> 30}");
-        return $"CPU {c.Cpu}% · RAM {c.Ram}% ({c.FreeMB} MiB RAM available) · GPU {c.Gpu}% · Network {(c.Online ? "connected" : "offline")} · Idle {c.Idle}s\n" + string.Join("\n", drives);
+            .Select(d => $"| {d.Name.TrimEnd('\\')} | {d.AvailableFreeSpace >> 30} GiB | {d.TotalSize >> 30} GiB |");
+        return $"**CPU** {c.Cpu}%  ·  **RAM** {c.Ram}%  ·  **GPU** {c.Gpu}%\n{c.FreeMB} MiB RAM available · Network {(c.Online ? "connected" : "offline")} · Idle {c.Idle}s\n\n| Drive | Free | Total |\n| --- | ---: | ---: |\n" + string.Join("\n", drives);
     }
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -61,8 +61,8 @@ static class Tools
                 try { rows.Add((p.WorkingSet64 >> 20, p.ProcessName, p.Id)); }
                 catch (Exception) { }
             }
-        return "Largest working sets (MiB) · PID\n" + string.Join("\n", rows.OrderByDescending(x => x.memory)
-            .Take(15).Select(x => $"{x.name}   {x.memory} · {x.pid}"));
+        return "**Largest working sets**\n\n| Process | Memory | PID |\n| --- | ---: | ---: |\n" + string.Join("\n", rows.OrderByDescending(x => x.memory)
+            .Take(15).Select(x => $"| {x.name} | {x.memory} MiB | {x.pid} |"));
     }
     public static async Task<string> Inspect(int pid, CancellationToken ct)
     {
@@ -213,7 +213,8 @@ static class Tools
                 If monitoring is true, check current evidence for the ongoing objective. Use only reads.
                 A container that is Up is running. Only say healthy if a healthcheck actually confirms it. A redirect is not a health check.
                 Answer exactly QUIET if there is no new finding that meets the requested condition. Do not ask for instructions or create reminders in monitoring mode.
-                Output only JSON with exactly two keys. Always put tool FIRST and answer SECOND, like {"tool":"none","answer":"Hey! How’s it going?"}. Write like a person texting. Use short, natural paragraphs. Skip boilerplate, markdown tables and extra greetings.
+                Output only JSON with exactly two keys. Always put tool FIRST and answer SECOND, like {"tool":"none","answer":"Hey! How’s it going?"}. Write like a person texting. Use short, natural paragraphs. Skip boilerplate and extra greetings.
+                Use Markdown where it helps: short headings, bold key facts, lists, fenced code with a language, and compact pipe tables with a header and separator for comparisons or rows of data. Use plain text for casual chat. Never invent data to fill a table.
                 To obtain current PC data use {"tool":"health","answer":""} for CPU, disk and RAM,
                 or {"tool":"processes","answer":""} for the largest processes, or {"tool":"services","answer":""} for the homelab, or {"tool":"windows","answer":""} for open desktop apps. Use at most one read.
                 For questions like "is Codex running on my PC?" use {"tool":"app","answer":"Codex"} to look up that exact process. Never infer task completion from CPU use.

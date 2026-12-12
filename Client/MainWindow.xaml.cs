@@ -74,7 +74,8 @@ public partial class MainWindow : Window
                 });
         };
         Closed += (_, _) => { recognizer?.Dispose(); reader?.Dispose(); };
-        Tabs.SelectedIndex = 0;
+        foreach (Button b in Rail.Children) b.Margin = new Thickness(0, 0, 0, 6);
+        NavigateTo(0);
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Open Dots", null, (_, _) => Open());
         menu.Items.Add("Stop work", null, async (_, _) => await Call(new("stop")));
@@ -132,6 +133,13 @@ public partial class MainWindow : Window
         }
         else Face.Opacity = .5;
     }
+    bool followChat = true;
+    void ChatScrolled(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.OriginalSource is not ScrollViewer scroller || scroller.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled) return;
+        if (e.ExtentHeightChange != 0 && followChat) scroller.ScrollToEnd();
+        else if (e.VerticalChange != 0) followChat = scroller.ScrollableHeight - scroller.VerticalOffset < 32;
+    }
     void Display(Item[] chat, string draft)
     {
         var rows = draft == "" ? chat : chat.Append(new Item("draft", "Writing", draft)).ToArray();
@@ -142,14 +150,15 @@ public partial class MainWindow : Window
         for (; i < rows.Length; i++) messages.Add(rows[i]);
         Chat.Visibility = rows.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         Empty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (rows.Length > 0) Dispatcher.InvokeAsync(() => { if (messages.Count > 0) Chat.ScrollIntoView(messages.Last()); }, DispatcherPriority.Loaded);
+        if (rows.Length > 0 && followChat) Dispatcher.InvokeAsync(() => { if (messages.Count > 0) Chat.ScrollIntoView(messages.Last()); }, DispatcherPriority.Loaded);
     }
     void ClearReply(object? sender, RoutedEventArgs e) { replying = ""; ReplyBar.Visibility = Visibility.Collapsed; }
     void MessageMenu(object sender, MouseButtonEventArgs e)
     {
         if (sender is not Border { DataContext: Item item } target || item.Id is "draft" or "sending") return;
         e.Handled = true;
-        var menu = new ContextMenu { PlacementTarget = target, Padding = new Thickness(5) };
+        var menu = new ContextMenu { PlacementTarget = target, Style = (Style)FindResource(typeof(ContextMenu)) };
+        menu.ItemContainerStyle = (Style)FindResource(typeof(MenuItem));
         var reactions = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var symbol in new[] { "🩷", "👍", "👎", "🦋", "😂", "✅", "🔥" })
         {
@@ -157,10 +166,10 @@ public partial class MainWindow : Window
             b.Click += async (_, _) => { menu.IsOpen = false; await Call(new("react", symbol, item.Id)); };
             reactions.Children.Add(b);
         }
-        menu.Items.Add(reactions);
-        var reply = new MenuItem { Header = "←   Reply" };
+        menu.Items.Add(new MenuItem { Header = reactions, StaysOpenOnClick = true });
+        var reply = new MenuItem { Header = "↩   Reply" };
         reply.Click += (_, _) => { replying = item.Id; Quoted.Text = item.Body.Replace('\n', ' '); ReplyBar.Visibility = Visibility.Visible; Input.Focus(); };
-        var copy = new MenuItem { Header = "Copy" };
+        var copy = new MenuItem { Header = "⧉   Copy" };
         copy.Click += (_, _) => { try { Clipboard.SetText(item.Body); } catch (COMException) { Notice.Text = "Clipboard is busy."; } };
         menu.Items.Add(reply); menu.Items.Add(copy);
         menu.IsOpen = true;
@@ -210,7 +219,10 @@ public partial class MainWindow : Window
             if (q.Op == "pair") Pairing.Clear();
             NothingPending.Visibility = s.Approvals.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             Pending.Visibility = s.Approvals.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            Review.Background = s.Approvals.Length > 0 ? System.Windows.Media.Brushes.DodgerBlue : System.Windows.Media.Brushes.Transparent;
+            Review.Foreground = s.Approvals.Length > 0 ? Brushes.DeepSkyBlue : Brushes.WhiteSmoke;
+            NoTasks.Visibility = s.Tasks.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            NoMemory.Visibility = s.Memory.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            NoScheduled.Visibility = s.Scheduled?.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
             Chat.Visibility = s.Chat.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             Empty.Visibility = s.Chat.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             Display(s.Chat, s.Draft); Bind(Tasks, s.Tasks); Bind(Approvals, s.Approvals); Bind(Memory, s.Memory); Bind(Devices, s.Devices);
@@ -266,6 +278,7 @@ public partial class MainWindow : Window
         if (sending || string.IsNullOrWhiteSpace(text)) return;
         string parent = replying;
         sending = true;
+        followChat = true;
         try
         {
             if (!await Call(new("send", text.Trim(), parent))) return;
@@ -282,6 +295,14 @@ public partial class MainWindow : Window
     void NavigateTo(int i)
     {
         if (i != 7) BotToken.Clear();
+        BackButton.Tag = i is 7 or 8 || i == 6 && Tabs.SelectedIndex == 4 ? "4" : "0";
+        BackButton.Visibility = i == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Bell.Visibility = i == 6 ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var button in Rail.Children.Cast<Button>().Append(SettingsButton))
+        {
+            int page = int.Parse((string)button.Tag);
+            button.Background = page == (i is 7 or 8 ? 4 : i) ? new SolidColorBrush(Color.FromRgb(42, 62, 73)) : Brushes.Transparent;
+        }
         Tabs.SelectedIndex = i;
         Identity.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed;
         Heading.Text = ((TabItem)Tabs.Items[i]).Header.ToString();
@@ -336,7 +357,26 @@ public partial class MainWindow : Window
         }
         catch (Exception) { recognizer?.Dispose(); recognizer = null; Notice.Text = "No local recognizer or microphone available."; }
     }
-    void MemorySelected(object sender, SelectionChangedEventArgs e) => Fact.Text = (Memory.SelectedItem as Item)?.Body ?? "";
+    void MemorySelected(object sender, SelectionChangedEventArgs e)
+    {
+        Fact.Text = (Memory.SelectedItem as Item)?.Body ?? "";
+        EditFact.Visibility = Forget.Visibility = Memory.SelectedItem == null ? Visibility.Collapsed : Visibility.Visible;
+    }
+    void SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        var list = (ListBox)sender;
+        var selected = list.SelectedItem as Item;
+        var visible = selected == null ? Visibility.Collapsed : Visibility.Visible;
+        if (list == Tasks) TaskActions.Visibility = selected != null && Regex.IsMatch(selected.Title, @"^(Queued|Paused|Investigating)\b") ? Visibility.Visible : Visibility.Collapsed;
+        if (list == Devices) Revoke.Visibility = visible;
+        if (list == Approvals) ApprovalActions.Visibility = visible;
+        if (list == Scheduled)
+        {
+            ScheduleActions.Visibility = visible;
+            ScheduleToggle.Visibility = selected?.Title.StartsWith("Once") == true ? Visibility.Collapsed : Visibility.Visible;
+            ScheduleToggle.Content = selected?.Title.StartsWith("Paused") == true ? "Resume" : "Pause";
+        }
+    }
     async void ActionClick(object sender, RoutedEventArgs e)
     {
         string op = (string)((Button)sender).Tag;
