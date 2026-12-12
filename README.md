@@ -1,6 +1,6 @@
-# Dots 0.5.1
+# Dots 0.5.2
 
-Review plans one step at a time, notice app routines, monitor Discord incidents and connect Android message previews.
+This host update adds feedback on proactive suggestions and checks for recovery before proposing a diagnostic note. The Android app remains at 0.5.1.
 
 ## Start
 
