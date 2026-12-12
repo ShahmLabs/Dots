@@ -416,6 +416,19 @@ using (var store = new Store(Path.Combine(root, "patterns", "dots.db")))
     agent.Tick();
     Check(Read().Approvals.Length == 0 && Read().Tasks.Any(t => t.Title.StartsWith("Approved")), "approved routine proceeds without another prompt");
 }
+var discordHistory = DiscordSearch.Parse("outage from:me mentions:<@123456789012345678> after:2025-05-01 before:2025-05-03 page:2", 42, 5, out var historyPage);
+Check(discordHistory != null && discordHistory.AuthorIds.Value.Single() == 42 && discordHistory.UserMentionIds.Value.Single() == 123456789012345678 &&
+    discordHistory.Content.Value == "outage" && discordHistory.MinMessageId.Value < discordHistory.MaxMessageId.Value &&
+    historyPage == 2 && discordHistory.Offset.Value == 5, "indexed search combines authors, mentions, date bounds and offsets");
+Check(DiscordSearch.Parse("before:2025-02-30", 42, 5, out _) == null &&
+    DiscordSearch.Parse("after:2025-05-03 before:2025-05-01", 42, 5, out _) == null &&
+    DiscordSearch.Parse("from:someone", 42, 5, out _) == null && DiscordSearch.Parse("page:401", 42, 25, out _) == null,
+    "invalid history filters do not widen a query");
+Check(DiscordReads.Command("messages from <@123456789012345678> in #ops yesterday", true) == "history-search #ops from:<@123456789012345678> yesterday" &&
+    DiscordReads.Command("summarise #ops on 2025-05-01", true) == "history-summary #ops on:2025-05-01" &&
+    DiscordReads.Command("alerts in #ops yesterday", true) == "history-alerts #ops yesterday" &&
+    DiscordReads.Command("search discord for backup from:bots page:3") == "search backup from:bots page:3",
+    "Discord date and author filters reach history search");
 Check(DiscordReads.Command("can you check #system-alerts and summarise?") == "summary #system-alerts" &&
     DiscordReads.Command("recap #alerts and #news", true) == "summary #alerts,news" &&
     DiscordReads.Command("search #alerts for outage", true) == "search #alerts outage" &&

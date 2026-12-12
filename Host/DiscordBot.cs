@@ -115,7 +115,7 @@ static class DiscordBot
                             .AddOption("message", ApplicationCommandOptionType.String, "Question", isRequired: true).Build());
                     registered = true;
                 }
-                agent.RegisterReader(ct, (command, cancel, linksOnly) => DiscordReads.Read(client, guild, client.CurrentUser.Id, command, cancel, linksOnly));
+                agent.RegisterReader(ct, (command, cancel, linksOnly) => DiscordReads.Read(client, guild, client.CurrentUser.Id, owner, command, cancel, linksOnly));
                 var readable = DiscordReads.Readable(guild).Length;
                 agent.ReportDiscord(ct, (monitor ? "Connected · monitoring server" : "Connected") + $" · {readable} readable channels and threads");
             }
