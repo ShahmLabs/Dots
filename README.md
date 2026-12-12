@@ -1,6 +1,6 @@
-# Dots 0.4.2
+# Dots 0.5.0
 
-This host update keeps Dots available during games while resources allow. The Android client remains at 0.4.1.
+Review plans one step at a time, notice app routines, monitor Discord incidents and connect Android message previews.
 
 ## Start
 
