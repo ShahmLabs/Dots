@@ -220,13 +220,16 @@
          <StackPanel Name="Row" HorizontalAlignment="Left" Margin="0,2,52,2">
           <Border x:Name="Bubble" Padding="14,9" Background="#2B2B2B" CornerRadius="18" ToolTip="{Binding Title}" MouseRightButtonUp="MessageMenu">
            <StackPanel>
-            <Border Name="QuoteBox" Padding="8,4" BorderThickness="2,0,0,0" BorderBrush="#CCFFFFFF" Background="#26000000" Margin="0,0,0,5">
-             <TextBlock Text="{Binding Quote}" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="White"/>
-            </Border>
+            <TextBlock Name="QuoteBox" Margin="0,0,0,4" Foreground="#E2FFFFFF" MaxWidth="265" HorizontalAlignment="Left"
+                       TextTrimming="CharacterEllipsis" FontSize="12" Cursor="Hand" MouseLeftButtonUp="ReferenceClick"><Run Text="↩  "/><Run Text="{Binding Quote, Mode=OneWay}"/></TextBlock>
             <local:ReplyBody/>
            </StackPanel>
           </Border>
-          <TextBlock Name="Receipt" Text="{Binding Meta}" FontSize="11" Margin="9,2,8,4" Foreground="#B4B4B4" FontFamily="Segoe UI, Segoe UI Emoji"/>
+          <Border Name="Reaction" CornerRadius="14" Padding="6,3" HorizontalAlignment="Left" Margin="8,-4,8,1" Background="#393939"
+                  BorderBrush="#181818" BorderThickness="2" MouseLeftButtonUp="ReactionClick" Cursor="Hand" ToolTip="Remove reaction">
+           <local:ReactionIcon/>
+          </Border>
+          <TextBlock Name="Receipt" Text="{Binding Delivery}" FontSize="11" Margin="9,2,8,4" Foreground="#B4B4B4"/>
          </StackPanel>
         </StackPanel>
         <DataTemplate.Triggers>
@@ -234,11 +237,13 @@
           <Setter TargetName="Row" Property="HorizontalAlignment" Value="Right"/>
           <Setter TargetName="Bubble" Property="Background" Value="#00A8F2"/>
           <Setter TargetName="Row" Property="Margin" Value="52,3,0,5"/>
+          <Setter TargetName="Reaction" Property="HorizontalAlignment" Value="Right"/>
           <Setter TargetName="Receipt" Property="HorizontalAlignment" Value="Right"/>
          </DataTrigger>
          <DataTrigger Binding="{Binding Stamp}" Value=""><Setter TargetName="Time" Property="Visibility" Value="Collapsed"/></DataTrigger>
          <DataTrigger Binding="{Binding Quote}" Value=""><Setter TargetName="QuoteBox" Property="Visibility" Value="Collapsed"/></DataTrigger>
-         <DataTrigger Binding="{Binding Meta}" Value=""><Setter TargetName="Receipt" Property="Visibility" Value="Collapsed"/></DataTrigger>
+         <DataTrigger Binding="{Binding Reaction}" Value=""><Setter TargetName="Reaction" Property="Visibility" Value="Collapsed"/></DataTrigger>
+         <DataTrigger Binding="{Binding Delivery}" Value=""><Setter TargetName="Receipt" Property="Visibility" Value="Collapsed"/></DataTrigger>
          <DataTrigger Binding="{Binding Receipt}" Value="Read"><Setter TargetName="Receipt" Property="Foreground" Value="#62C9FF"/></DataTrigger>
          <DataTrigger Binding="{Binding Receipt}" Value="Responded"><Setter TargetName="Receipt" Property="Foreground" Value="#62C9FF"/></DataTrigger>
         </DataTemplate.Triggers>

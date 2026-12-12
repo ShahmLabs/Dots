@@ -39,14 +39,16 @@ public class Main extends Activity {
         android.widget.PopupWindow pop=new android.widget.PopupWindow(this);
         LinearLayout panel=row(1),emojis=row(0);
         panel.setBackground(shape(0xff303030,18));panel.setPadding(dp(6),dp(6),dp(6),dp(6));
-        for(String icon:new String[]{"🩷","👍","👎","🦋","😂","✅","🔥"}){
-            TextView t=label(icon,19,false);
+        for(String icon:new String[]{"❤️","👍","👎","😂","👀","🔥"}){
+            TextView t=label(icon,22,false);t.setGravity(Gravity.CENTER);
+            t.setMinWidth(dp(42));t.setMinHeight(dp(44));
+            if(icon.equals(item.optString("Reaction")))t.setBackground(shape(0xff115d82,22));
             t.setOnClickListener(v->{pop.dismiss();if(online)send("react",icon,item);});emojis.addView(t);
         }
         panel.addView(emojis);
         TextView reply=label("↩   Reply",15,false);
         reply.setOnClickListener(v->{
-            pop.dismiss();replying=item;replyBar.setText("×    "+item.optString("Body"));replyBar.setVisibility(View.VISIBLE);input.requestFocus();
+            pop.dismiss();replying=item;replyBar.setText("×    ↩  "+item.optString("Preview",item.optString("Body")));replyBar.setVisibility(View.VISIBLE);input.requestFocus();
         });
         if(online)panel.addView(reply);
         TextView copy=label("⧉   Copy",15,false);
@@ -118,7 +120,21 @@ public class Main extends Activity {
         p.gravity=mine?Gravity.END:Gravity.START;
         p.setMargins(mine?dp(36):0,dp(6),mine?0:dp(36),dp(6));
         list.addView(v,p);
-        String meta=item.optString("Meta");
+        v.setTag(item.optString("Id"));
+        if(!quote.isEmpty())v.getChildAt(0).setOnClickListener(view->{
+            View source=list.findViewWithTag(item.optString("Parent"));
+            if(source!=null)scroll.smoothScrollTo(0,source.getTop()-dp(16));
+            else Toast.makeText(this,"Open earlier messages to see the original.",Toast.LENGTH_SHORT).show();
+        });
+        String reaction=item.optString("Reaction");
+        if(!reaction.isEmpty()){
+            TextView badge=label(reaction,16,false);badge.setBackground(shape(0xff393939,16));
+            badge.setPadding(dp(7),dp(3),dp(7),dp(3));badge.setContentDescription("Remove reaction");
+            badge.setOnClickListener(view->{if(online)send("react",reaction,item);});
+            LinearLayout.LayoutParams pos=new LinearLayout.LayoutParams(-2,-2);
+            pos.gravity=mine?Gravity.END:Gravity.START;pos.setMargins(dp(8),-dp(5),dp(8),dp(1));list.addView(badge,pos);
+        }
+        String meta=item.optString("Delivery",item.optString("Meta").replace(reaction,"").trim());
         if(!meta.isEmpty()){
             TextView r=label(meta,12,false);r.setTextColor(mine?0xff72cfff:0xffeeeeee);r.setGravity(mine?Gravity.END:Gravity.START);
             r.setPadding(dp(8),0,dp(8),dp(2));list.addView(r);
@@ -432,6 +448,7 @@ public class Main extends Activity {
             latest();sending=true;
         }
         waiting=true;
+        String cursor=op.equals("react") && !cursors.isEmpty()?cursors.get(cursors.size()-1):"";
         String version=op.equals("state") && state!=null && online?state.optString("Version"):"";
         io.execute(()->{
             try{
@@ -441,12 +458,14 @@ public class Main extends Activity {
                         try{bubble(new JSONObject().put("Mine",true).put("Id","sending").put("Body",text).put("Meta","✓ Sent"));}catch(JSONException ignored){}
                     });
                 });
+                JSONArray refreshed=cursor.isEmpty()?null:link.call("history","",cursor,"",null).getJSONArray("Chat");
                 runOnUiThread(()->{
+                    if(refreshed!=null && !cursors.isEmpty() && cursor.equals(cursors.get(cursors.size()-1)))history=refreshed;
                     waiting=false;if(chat)sending=false;
                     if(isDestroyed())return;
                     if(!setup && (op.equals("pair") || op.equals("state")))Updates.check(this,link,false);
                     if(next.optBoolean("Unchanged")){draft(next.optString("Draft"));return;}
-                    boolean refresh=!online || op.equals("send") || !(tab.equals("Device") && op.equals("state")) && !next.toString().equals(previous);
+                    boolean refresh=!online || op.equals("react") || op.equals("send") || !(tab.equals("Device") && op.equals("state")) && !next.toString().equals(previous);
                     if(op.equals("pair"))alerts.edit().remove("seen").apply();
                     Alerts.update(this,next);
                     state=next;previous=next.toString();online=true;

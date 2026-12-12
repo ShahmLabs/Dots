@@ -47,9 +47,9 @@ final class ReplyBody extends LinearLayout {
         removeAllViews();
         setBackground(app.shape(mine?0xff00a8f2:0xff2b2b2b,19));
         if(!quote.isEmpty()){
-            TextView original=text(quote,13);
-            original.setBackground(app.shape(0x24000000,8));
-            original.setPadding(dp(9),dp(6),dp(9),dp(6));original.setMaxLines(2);
+            TextView original=text("↩  "+quote,12);
+            original.setTextColor(0xe2ffffff);original.setSingleLine();original.setMaxWidth(dp(240));
+            original.setEllipsize(android.text.TextUtils.TruncateAt.END);original.setPadding(0,0,0,dp(5));
             addView(original);
         }
         int initial=getChildCount();

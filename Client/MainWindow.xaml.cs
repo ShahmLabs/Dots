@@ -242,25 +242,54 @@ public partial class MainWindow : Window
         if (rows.Length > 0 && followChat) Dispatcher.InvokeAsync(() => { if (messages.Count > 0) Chat.ScrollIntoView(messages.Last()); }, DispatcherPriority.Loaded);
     }
     void ClearReply(object? sender, RoutedEventArgs e) { replying = ""; ReplyBar.Visibility = Visibility.Collapsed; }
+    async void ReactionClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is Border { DataContext: Item item } && item.Reaction != "")
+            await Call(new("react", item.Reaction, item.Id));
+    }
+    void ReferenceClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not TextBlock { DataContext: Item item }) return;
+        if (messages.FirstOrDefault(m => m.Id == item.Parent) is { } source) Chat.ScrollIntoView(source);
+        else Notice.Text = "Open earlier messages to see the original.";
+    }
     void MessageMenu(object sender, MouseButtonEventArgs e)
     {
         if (sender is not Border { DataContext: Item item } target || item.Id is "draft" or "sending") return;
         e.Handled = true;
-        var menu = new ContextMenu { PlacementTarget = target, Style = (Style)FindResource(typeof(ContextMenu)) };
-        menu.ItemContainerStyle = (Style)FindResource(typeof(MenuItem));
-        var reactions = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var symbol in new[] { "🩷", "👍", "👎", "🦋", "😂", "✅", "🔥" })
+        var panel = new StackPanel();
+        var menu = new System.Windows.Controls.Primitives.Popup
         {
-            var b = new Button { Content = symbol, FontFamily = new FontFamily("Segoe UI Emoji"), FontSize = 17, Padding = new Thickness(5) };
+            PlacementTarget = target, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint,
+            StaysOpen = false, AllowsTransparency = true,
+            Child = new Border { Background = new SolidColorBrush(Color.FromRgb(43,43,43)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(66,66,66)), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(15), Padding = new Thickness(6), Child = panel }
+        };
+        var reactions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0,0,0,4) };
+        panel.Children.Add(reactions);
+        foreach (var (symbol, label) in new[] { ("❤️","Love"), ("👍","Like"), ("👎","Dislike"), ("😂","Laugh"), ("👀","Eyes"), ("🔥","Fire") })
+        {
+            var icon = new ReactionIcon { Width = 22, Height = 22, DataContext = symbol };
+            icon.Show(symbol);
+            var b = new Button { Content = icon, ToolTip = label, Width = 38, Height = 38,
+                Style = (Style)FindResource(typeof(Button)), Padding = new Thickness(0),
+                Background = item.Reaction == symbol ? new SolidColorBrush(Color.FromRgb(17,93,130)) : Brushes.Transparent };
+            System.Windows.Automation.AutomationProperties.SetName(b, label);
             b.Click += async (_, _) => { menu.IsOpen = false; await Call(new("react", symbol, item.Id)); };
             reactions.Children.Add(b);
         }
-        menu.Items.Add(new MenuItem { Header = reactions, StaysOpenOnClick = true });
-        var reply = new MenuItem { Header = "↩   Reply" };
-        reply.Click += (_, _) => { replying = item.Id; Quoted.Text = item.Body.Replace('\n', ' '); ReplyBar.Visibility = Visibility.Visible; Input.Focus(); };
-        var copy = new MenuItem { Header = "⧉   Copy" };
-        copy.Click += (_, _) => { try { Clipboard.SetText(item.Body); } catch (COMException) { Notice.Text = "Clipboard is busy."; } };
-        menu.Items.Add(reply); menu.Items.Add(copy);
+        void Option(string glyph, string label, Action action)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Width = 196 };
+            row.Children.Add(new TextBlock { FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), Text = glyph, Width = 28, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new TextBlock { Text = label });
+            var b = new Button { Content = row, Background = Brushes.Transparent, Style = (Style)FindResource(typeof(Button)) };
+            b.Click += (_, _) => { menu.IsOpen = false; action(); };
+            panel.Children.Add(b);
+        }
+        Option("\uE97A", "Reply", () => { replying = item.Id; Quoted.Text = "↩  " + item.Preview; ReplyBar.Visibility = Visibility.Visible; Input.Focus(); });
+        Option("\uE8C8", "Copy", () => { try { Clipboard.SetText(item.Body); } catch (COMException) { Notice.Text = "Clipboard is busy."; } });
         menu.IsOpen = true;
     }
     async Task<bool> Call(Request q)
@@ -271,6 +300,11 @@ public partial class MainWindow : Window
             if (q.Op is "pair" or "send" || last == null) LiveChat();
             if (q.Op == "state" && last != null) q = q with { Id = last.Version };
             var s = await link.Call(q, q.Op == "send" ? () => Display((last?.Chat ?? []).Append(new Item("sending", "You   Sending", q.Text, Receipt: "Sent")).ToArray(), "") : null);
+            if (q.Op == "react" && pages.Count > 0)
+            {
+                var page = await link.Call(new("history", Id: pages.Peek()));
+                Paint(page.Chat, "");
+            }
             if (s.Unchanged && last != null)
             {
                 timer.Interval = TimeSpan.FromMilliseconds(!IsVisible ? 6000 : s.Status is "Queued" or "Investigating" or "Responding" ? 65 : 2000);

@@ -1,4 +1,4 @@
-# Dots 0.5.13
+# Dots 0.5.14
 
 Dots streams replies, reviews changes as a plan, searches Discord across channels and supports QR pairing.
 
@@ -12,7 +12,7 @@ For a standalone chat request about running processes, homelab services or Wikip
 
 ## Windows startup
 
-Run `.\Install-Startup.ps1` in the extracted release, or `.\Install-Startup.ps1 -AppDirectory .\dist\Dots-0.5.13` from the checkout. Run it again after moving or upgrading. Task Scheduler starts the two executables directly at sign-in under your account. Dots Backend restarts an exited host on the next one-minute check. Dots Client opens in the tray and respects Exit client. Disable either task in Task Scheduler to stop its automatic startup. Pausing or stopping work in Dots still takes priority.
+Run `.\Install-Startup.ps1` in the extracted release, or `.\Install-Startup.ps1 -AppDirectory .\dist\Dots-0.5.14` from the checkout. Run it again after moving or upgrading. Task Scheduler starts the two executables directly at sign-in under your account. Dots Backend restarts an exited host on the next one-minute check. Dots Client opens in the tray and respects Exit client. Disable either task in Task Scheduler to stop its automatic startup. Pausing or stopping work in Dots still takes priority.
 
 ## Plans and observation
 
@@ -71,6 +71,8 @@ Run Windhawk.ps1 only to generate a review copy of your local Dynamic Island for
 ## Recovery and build
 
 Use Settings → Connected devices → Back up local data for a same-user database snapshot. Copy Notes and Skills separately. Stop the host before changing versions or restoring files. Pause work, exit the client and stop Dots.Host in Task Manager. Keep the old Data folder intact. Create a new Data folder and copy a backup into it as dots.db, plus the desired settings, Notes and Skills. Backups cancel queued work and invalidate device pairings and pending approvals. Pair again. To roll back, stop the new version and use the earlier binaries with the preserved profile. Never merge database sidecar files across versions.
+
+Windows reactions use [Twemoji](https://github.com/jdecked/twemoji) graphics by Twitter and other contributors under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Windows updates
 

@@ -6,10 +6,21 @@ using System.Threading;
 using System.Threading.Tasks;
 
 record Request(string Op, string Text = "", string Id = "", string Token = "", string Digest = "");
-record Item(string Id, string Title, string Body, string Digest = "", string Detail = "", string Receipt = "", string Reaction = "", string Quote = "", string Stamp = "")
+record Item(string Id, string Title, string Body, string Digest = "", string Detail = "", string Receipt = "", string Reaction = "", string Quote = "", string Stamp = "", string Parent = "")
 {
+    public string Preview
+    {
+        get
+        {
+            var line = Body.TrimStart().Split('\n', 2)[0].TrimStart('#', '>', ' ', '*', '-').Trim();
+            line = System.Text.RegularExpressions.Regex.Replace(line, @"\[([^\]]+)\]\([^)]+\)", "$1").Replace("**", "").Replace("`", "");
+            if (line.Length <= 65) return line;
+            return line[..(char.IsHighSurrogate(line[63]) ? 63 : 64)].TrimEnd() + "…";
+        }
+    }
     public string Checks => Receipt switch { "Sent" => "✓", "Received" => "✓✓", "Read" => "✓✓", "Responded" => "✓✓", _ => "" };
-    public string Meta => string.Join("  ", System.Linq.Enumerable.Where(new[] { Reaction, Checks, Receipt }, x => x != ""));
+    public string Delivery => (Checks + " " + Receipt).Trim();
+    public string Meta => (Reaction + "  " + Delivery).Trim();
     public bool Mine => Title.StartsWith("You   ", StringComparison.Ordinal);
 }
 record State(string Status, Item[] Chat, Item[] Tasks, Item[] Approvals, Item[] Memory, Item[] Devices,

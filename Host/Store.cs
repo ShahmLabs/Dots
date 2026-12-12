@@ -97,10 +97,10 @@ sealed class Store : IDisposable
         {
             var m = meta.GetValueOrDefault(e.Id);
             string quote = "";
-            if (!string.IsNullOrEmpty(m.Parent) && Find(m.Parent) is { Kind: "chat" } parent) quote = parent.Body[..Math.Min(95, parent.Body.Length)].Replace('\n', ' ');
+            if (!string.IsNullOrEmpty(m.Parent) && Find(m.Parent) is { Kind: "chat" } parent) quote = parent.Display().Preview;
             string stamp = e.Created - previous >= 900 ? DateTimeOffset.FromUnixTimeSeconds(e.Created).LocalDateTime.ToString("MMM d  h:mm tt") : "";
             previous = e.Created;
-            return e.Display() with { Receipt = m.Receipt ?? "", Reaction = m.Reaction ?? "", Quote = quote, Stamp = stamp };
+            return e.Display() with { Receipt = m.Receipt ?? "", Reaction = m.Reaction ?? "", Quote = quote, Stamp = stamp, Parent = m.Parent ?? "" };
         }).ToArray();
     }
     static IEnumerable<string> Words(string text) => Regex.Matches(text.ToLowerInvariant(), @"[\p{L}\p{N}]{2,}")
