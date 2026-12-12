@@ -1,0 +1,31 @@
+param([string]$Gradle='gradle')
+$ErrorActionPreference='Stop'
+Set-Location $PSScriptRoot
+$release = Join-Path $PSScriptRoot 'dist\Dots-0.1.0'
+New-Item -ItemType Directory -Force $release | Out-Null
+dotnet run --project Checks -c Release | Tee-Object -FilePath "$release\checks.txt"
+if ($LASTEXITCODE) { throw 'Checks failed' }
+foreach ($project in 'Host','Client') {
+    $folder = if ($project -eq 'Host') {'Desktop'} else {'Windows'}
+    dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o "$release\$folder"
+    if ($LASTEXITCODE) { throw "$project publish failed" }
+}
+& $Gradle -p Android --max-workers=2 assembleDebug
+if ($LASTEXITCODE) { throw 'Android build failed' }
+Copy-Item Android\app\build\outputs\apk\debug\app-debug.apk "$release\Dots.apk"
+& "$env:ANDROID_HOME\build-tools\35.0.0\apksigner.bat" verify "$release\Dots.apk"
+if ($LASTEXITCODE) { throw 'APK signature verification failed' }
+Copy-Item 'Start Dots.cmd',README.md,settings.example.json,Windhawk.ps1,Connect-Discord.ps1 $release
+git archive --format=zip "--output=$release\source.zip" HEAD
+if ($LASTEXITCODE) { throw 'Could not package source' }
+$paths = @('Desktop\Dots.Host.exe','Windows\Dots.exe','Dots.apk','Start Dots.cmd','README.md','checks.txt','settings.example.json','Windhawk.ps1','Connect-Discord.ps1','source.zip')
+$paths | ForEach-Object { "$((Get-FileHash -LiteralPath (Join-Path $release $_)).Hash)  $_" } | Set-Content "$release\SHA256SUMS.txt"
+$archive="$release.zip"
+$zip=[IO.Compression.ZipFile]::Open($archive+'.tmp',[IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($file in ($paths+'SHA256SUMS.txt')) {
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $release $file),$file.Replace('\','/')) | Out-Null
+    }
+} finally { $zip.Dispose() }
+Move-Item -LiteralPath ($archive+'.tmp') -Destination $archive -Force
+Write-Output $archive
