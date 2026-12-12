@@ -10,6 +10,9 @@ sealed class Agent : IDisposable
     readonly object sync = new();
     Context context;
     string gate = "", active = "", code = "", lastApp = "";
+    readonly string session = Random(6);
+    string draft = "";
+    long cooldown;
     long expires, nextHealth, nextSample, nextClean, nextReview;
     CancellationTokenSource? work;
     bool stopped, paused;
@@ -28,6 +31,32 @@ sealed class Agent : IDisposable
         }
         return item with { Detail = detail };
     }
+    public volatile string BotState = "Not connected";
+    public bool Allowed { get { lock (sync) return Refresh() == ""; } }
+    public async Task<string?> DiscordReply(string question, bool direct)
+    {
+        Context snapshot;
+        CancellationToken ct;
+        lock (sync)
+        {
+            if (Refresh() != "") return null;
+            if (string.IsNullOrWhiteSpace(question) || question.Length > 1200 || Tools.Sensitive(question)) return "Please ask a short question without credentials.";
+            if (active != "") return "I’m busy. Please ask again shortly.";
+            if (direct && question.Equals("status", StringComparison.OrdinalIgnoreCase)) return Status;
+            snapshot = context;
+            active = "discord";
+            work = new(TimeSpan.FromSeconds(65));
+            ct = work.Token;
+        }
+        try
+        {
+            var answer = await Tools.Ask(cfg, question, "", [], name, "", snapshot, _ => { }, _ => { }, ct, discord: true, publicChat: !direct);
+            return ct.IsCancellationRequested ? null : answer;
+        }
+        catch (OperationCanceledException) { return null; }
+        catch (Exception) { return "I couldn’t answer that right now."; }
+        finally { lock (sync) { active = ""; work?.Dispose(); work = null; } }
+    }
     public string Endpoint = "";
     public Agent(string root, Settings cfg, Func<Context> observe)
     {
@@ -41,7 +70,7 @@ sealed class Agent : IDisposable
         paused = db.Find("pause") != null;
         name = db.Find("name")?.Body ?? "Dot";
         instructions = db.Find("instructions")?.Body ?? "";
-        broker = new(db, root, () => Refresh() == "", Send);
+        broker = new(db, root, () => Refresh() == "", text => Send(text));
         foreach (var e in db.Rows("status in ('Executing','Verifying')"))
         {
             try { broker.Verify(e); } catch { db.Move(e, "Failed · inspect target"); }
@@ -54,10 +83,12 @@ sealed class Agent : IDisposable
     {
         context = observe();
         gate = stopped ? "Stopped" : paused ? "Paused" : context.Gate(cfg);
-        if (gate != "" && active != "") work?.Cancel();
+        if (gate == "Resource pressure") cooldown = Now + 5;
+        if (gate == "" && Now < cooldown) gate = "Resource pressure";
+        if (gate != "" && active != "") { draft = ""; work?.Cancel(); }
         return gate;
     }
-    string Status => gate != "" ? gate : active != "" ? "Investigating" :
+    string Status => gate != "" ? gate : active != "" ? draft != "" ? "Responding" : "Investigating" :
         db.Scalar("select id from entries where status='Queued' and due<=$p0 limit 1", Now) != "" ? "Queued" :
         db.Scalar("select id from entries where kind='approval' limit 1") != "" ? "Awaiting approval" :
         cfg.Inference ? "Ready" : "Ready · offline tools";
@@ -67,7 +98,7 @@ sealed class Agent : IDisposable
         lock (sync)
         {
             if (q.Text == null || q.Id == null || q.Op == null || q.Token == null || q.Digest == null ||
-                q.Text.Length > 1500 || q.Id.Length > 64) throw new InvalidDataException();
+                q.Text.Length > 1500 || q.Id.Length > (q.Op == "state" ? 128 : 64)) throw new InvalidDataException();
             string notice = "", secret = "";
             if (!local)
             {
@@ -165,15 +196,25 @@ sealed class Agent : IDisposable
                     if (q.Op == "edit" && (Tools.Sensitive(q.Text) || string.IsNullOrWhiteSpace(q.Text))) notice = "Invalid memory.";
                     else db.Atomic(() => { db.Remove(m); if (q.Op == "edit") db.Add("memory", "User", q.Text); });
                 }
-                else if (q.Op == "send") notice = Send(q.Text.Trim());
+                else if (q.Op == "react" && db.Find(q.Id) is { Kind: "chat" } && q.Text is "🩷" or "👍" or "👎" or "🦋" or "😂" or "✅" or "❤️" or "🔥" or "🎉" or "👀")
+                    db.Run("insert into messages(id,parent,receipt,reaction) values($p0,'','',$p1) on conflict(id) do update set reaction=case when reaction=$p1 then '' else $p1 end", q.Id, q.Text);
+                else if (q.Op == "send")
+                {
+                    if (q.Id != "" && db.Find(q.Id) is not { Kind: "chat" }) notice = "That message is no longer available.";
+                    else notice = Send(q.Text.Trim(), q.Id);
+                }
                 else notice = "Action unavailable.";
             }
-            return new(Status, db.Recent("chat").Reverse().ToArray(), db.Rows("kind='task' order by rowid desc limit 40").Select(TaskItem).ToArray(),
+            string status = Status;
+            string version = session + BotState + ":" + db.Scalar("select total_changes()") + ":" + status + ":" + context.Quiet;
+            if (q.Op == "state" && q.Id == version)
+                return new(status, [], [], [], [], [], Version: version, Draft: draft, Unchanged: true, Quiet: context.Quiet || gate != "");
+            return new(status, db.Chat(), db.Rows("kind='task' order by rowid desc limit 40").Select(TaskItem).ToArray(),
                 db.Rows("kind='approval' order by rowid").Select(broker.Preview).ToArray(), db.Recent("memory", 100),
                 local ? db.Recent("device") : [], notice, secret, context.Quiet || gate != "", name, instructions, model,
                 db.Rows("kind='schedule' or (status='Queued' and due>$p0) order by due", Now)
                     .Select(e => new Item(e.Id, (e.Status == "Suspended" ? "Paused" : e.Status == "Recurring" ? $"Every {e.Digest} min" : "Once") + " · " +
-                        DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime.ToString("g"), Broker.Describe(e.Body))).ToArray());
+                        DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime.ToString("g"), Broker.Describe(e.Body))).ToArray(), version, draft, DiscordStatus: BotState);
         }
     }
 
@@ -184,7 +225,7 @@ sealed class Agent : IDisposable
         /every minutes /health   /in minutes reminder text
         /help   ·   Use Approvals to review proposed changes.
         """;
-    string Send(string text)
+    string Send(string text, string parent = "")
     {
         if (text == "" || Tools.Sensitive(text)) return "Empty or sensitive text refused. Keep secrets out of chat.";
         var v = text.Split(' ', 2);
@@ -218,6 +259,7 @@ sealed class Agent : IDisposable
                 if (schedules.Length >= 12 || schedules.Any(x => x.Body == action && x.Digest == minutes.ToString())) return "Duplicate or full schedule.";
                 db.Add("schedule", "Recurring", action, v[0] == "/watch" ? Now : Now + minutes * 60, minutes.ToString());
                 return "Scheduled.";
+            case "/open":
             case "/discord":
             case "/research": return broker.Suggest(text);
             case "/focus": return broker.Focus(arg);
@@ -228,14 +270,18 @@ sealed class Agent : IDisposable
                 if (text.StartsWith('/') && text != "/windows" && !Broker.ValidSkill(text)) return "Unknown command. Use /help.";
                 break;
         }
-        return Queue(text, Now);
+        return Queue(text, Now, parent);
     }
-    string Queue(string text, long due)
+    string Queue(string text, long due, string parent = "")
     {
         var pending = db.Rows("kind='task' and status in ('Queued','Investigating','Paused')");
         if (pending.Length >= 16) return "Queue full.";
         if (pending.Any(x => x.Body == text && Math.Abs(x.Due - due) < 60)) return "Already queued.";
-        db.Atomic(() => { if (due <= Now) db.Add("chat", "You", text); db.Add("task", "Queued", text, due); });
+        db.Atomic(() =>
+        {
+            var id = db.Add("task", "Queued", text, due);
+            if (due <= Now) db.RecordMessage(id, text, parent);
+        });
         return due > Now ? "Scheduled." : "";
     }
     void Observe()
@@ -244,6 +290,7 @@ sealed class Agent : IDisposable
         {
             db.Run("delete from entries where kind in ('chat','task','sample') and status not in ('Queued','Paused','Investigating') and (kind='sample' or length(digest)<>64) and created<$p0",
                 Now - 86400L * Math.Clamp(cfg.RetentionDays, 1, 3650));
+            db.Run("delete from messages where not exists (select 1 from entries where entries.id=messages.id)");
             nextClean = Now + 3600;
         }
         if (Now >= nextHealth)
@@ -295,9 +342,22 @@ sealed class Agent : IDisposable
             if (job.Status == "Approved" ? Now >= job.Due : Now - job.Due > 86400) { db.Move(job, "Expired"); return; }
             active = job.Id;
             work = new(TimeSpan.FromSeconds(70));
-            db.Move(job, "Investigating");
+            draft = "";
+            var parent = db.Quote(job.Id);
+            bool first = job.Status == "Queued" && !job.Body.StartsWith('/') && db.Scalar("select id from messages where job=$p0", job.Id) != "";
+            db.Atomic(() =>
+            {
+                db.Move(job, "Investigating");
+                if (first && cfg.Inference)
+                {
+                    string ack = Tools.Acknowledge(job.Body);
+                    if (ack != "") db.Add("chat", name, ack, digest: "ack");
+                }
+            });
             string memory = db.Recall(job.Body);
-            var history = db.Recent("chat", 9).Skip(1).Where(i => !Tools.Sensitive(i.Body)).Reverse().ToArray();
+            var history = db.Rows("kind='chat' and digest<>'ack' order by rowid desc limit 9").Skip(1)
+                .Where(i => !Tools.Sensitive(i.Body)).Reverse().Select(i => i.Display()).ToArray();
+            if (parent != "" && !Tools.Sensitive(parent)) memory += "\nQuoted message: " + parent;
             var snapshot = context;
             _ = Task.Run(() => Execute(job, memory, history, snapshot, work.Token));
         }
@@ -316,7 +376,7 @@ sealed class Agent : IDisposable
                 _ when job.Status == "Approved" => Change.Parse(job) switch
                 {
                     { Kind: "Research" } query => await Research.Search(query.Content, ct),
-                    { Kind: "Discord" } action => await Discord.Run(root, action, job.Id, ct),
+                    { Kind: "Discord" } action => await DiscordChannel.Run(root, action, job.Id, ct),
                     _ => throw new InvalidDataException()
                 },
                 _ when review => Tools.Findings(await Tools.Services(cfg, ct)),
@@ -328,7 +388,7 @@ sealed class Agent : IDisposable
                 _ when job.Body.StartsWith("/inspect ") => await Tools.Inspect(int.Parse(job.Body[9..]), ct),
                 _ when job.Body.StartsWith("Reminder · ") => job.Body,
                 _ => await Tools.Ask(cfg, job.Body, memory, history, name, instructions, snapshot,
-                    Selected, command => suggestion = command, ct)
+                    Selected, command => suggestion = command, ct, progress: part => { lock (sync) if (!ct.IsCancellationRequested) draft = part; })
             };
             if (answer.StartsWith("AWAC unavailable") || answer.StartsWith("Inference is off")) status = "Unavailable";
         }
@@ -337,7 +397,15 @@ sealed class Agent : IDisposable
         {
             if (db.Find(job.Id)?.Status == "Investigating")
             {
-                if (Refresh() != "" && job.Status != "Approved") db.Move(job, "Paused");
+                if (Refresh() != "" && job.Status != "Approved")
+                {
+                    if (gate == "Resource pressure" && db.Scalar("select count(*) from receipts where id=$p0 and outcome='Paused'", job.Id) == "2")
+                    {
+                        db.Move(job, "Resource limit");
+                        db.Add("chat", name, "I stopped this request after repeated high resource use. You can retry it when the PC has more headroom.");
+                    }
+                    else db.Move(job, "Paused");
+                }
                 else db.Atomic(() =>
                 {
                     if (suggestion != "" && !ct.IsCancellationRequested && status == "Completed") answer = broker.Suggest(suggestion);
@@ -355,6 +423,7 @@ sealed class Agent : IDisposable
                     if (answer != "") db.Add("chat", name, answer);
                 });
             }
+            draft = "";
             active = "";
             work?.Dispose();
             work = null;

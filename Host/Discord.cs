@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-static class Discord
+static class DiscordChannel
 {
     static readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false })
     { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 256 * 1024 };
@@ -14,7 +14,7 @@ static class Discord
         string path = Path.Combine(root, "discord.key");
         if (!File.Exists(path) || Tools.Sensitive(text)) return null;
         var config = File.ReadAllLines(path);
-        if (config.Length != 2 || !Regex.IsMatch(config[0], @"^\d{17,20}$")) return null;
+        if (config.Length is not (2 or 4) || !Regex.IsMatch(config[0], @"^\d{17,20}$")) return null;
         var parts = text.Split(' ', 2);
         string action = parts[0];
         string payload = parts.Length == 2 ? parts[1].Trim() : "";

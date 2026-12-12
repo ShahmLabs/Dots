@@ -1,7 +1,7 @@
 {
   "Inference": true,
   "Listen": "",
-  "Games": [],
+  "Games": ["LobotomyCorp", "pathogenic", "Unharvest", "portal2", "Client-Win64-Shipping", "Wuthering Waves"],
   "IgnoreFullscreen": [],
   "CooldownSeconds": 30,
   "Proactive": true,

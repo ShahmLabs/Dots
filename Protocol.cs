@@ -6,13 +6,15 @@ using System.Threading;
 using System.Threading.Tasks;
 
 record Request(string Op, string Text = "", string Id = "", string Token = "", string Digest = "");
-record Item(string Id, string Title, string Body, string Digest = "", string Detail = "")
+record Item(string Id, string Title, string Body, string Digest = "", string Detail = "", string Receipt = "", string Reaction = "", string Quote = "", string Stamp = "")
 {
+    public string Checks => Receipt switch { "Sent" => "✓", "Received" => "✓✓", "Read" => "✓✓", "Responded" => "✓✓", _ => "" };
+    public string Meta => string.Join("  ", System.Linq.Enumerable.Where(new[] { Reaction, Checks, Receipt }, x => x != ""));
     public bool Mine => Title.StartsWith("You   ", StringComparison.Ordinal);
 }
 record State(string Status, Item[] Chat, Item[] Tasks, Item[] Approvals, Item[] Memory, Item[] Devices,
     string Notice = "", string Secret = "", bool Quiet = false,
-    string Name = "Dot", string Instructions = "", string Model = "", Item[]? Scheduled = null);
+    string Name = "Dot", string Instructions = "", string Model = "", Item[]? Scheduled = null, string Version = "", string Draft = "", bool Unchanged = false, string DiscordStatus = "");
 
 static class Wire
 {

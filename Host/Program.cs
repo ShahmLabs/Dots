@@ -12,11 +12,14 @@ using var instance = new Mutex(true, @"Local\Dots.Host.v1", out bool first);
 if (!first) return;
 var config = Path.Combine(root, "settings.json");
 var cfg = File.Exists(config) ? JsonSerializer.Deserialize<Settings>(File.ReadAllText(config))! : new Settings();
-var monitor = new MonitorHost(cfg);
+using var monitor = new MonitorHost(cfg);
 var agent = new Agent(root, cfg, monitor.Sample);
 using var exit = new CancellationTokenSource();
-Console.CancelKeyPress += (_, e) => { e.Cancel = true; exit.Cancel(); };
+
 var ct = exit.Token;
+string botFile = Path.Combine(root, "discord.key");
+if (File.Exists(botFile) && File.ReadAllLines(botFile) is { Length: 4 } binding)
+    _ = DiscordBot.Listen(agent, binding, ct);
 var capacity = new SemaphoreSlim(8);
 TcpListener? listener = null;
 X509Certificate2? cert = null;
@@ -31,7 +34,7 @@ if (cfg.Listen != "")
     listener.Start(8);
     agent.Endpoint = ip + " " + cert.GetCertHashString(HashAlgorithmName.SHA256);
 }
-Console.WriteLine($"Dots · {root} · Ctrl+C to exit");
+
 try
 {
     var workers = new[] { Local(), Remote(), Loop() };
@@ -47,7 +50,7 @@ async Task Loop()
     while (!ct.IsCancellationRequested)
     {
         agent.Tick();
-        await Task.Delay(2000, ct);
+        await Task.Delay(1000, ct);
     }
 }
 async Task Local()
@@ -70,7 +73,7 @@ async Task Remote()
     {
         var client = await listener.AcceptTcpClientAsync(ct);
         while (times.Count > 0 && times.Peek() <= Store.Now - 60) times.Dequeue();
-        if (times.Count >= 180 || !capacity.Wait(0)) { client.Dispose(); continue; }
+        if (times.Count >= 600 || !capacity.Wait(0)) { client.Dispose(); continue; }
         times.Enqueue(Store.Now);
         _ = Serve(new SslStream(client.GetStream()), false);
     }

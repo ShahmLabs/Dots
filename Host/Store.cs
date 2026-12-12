@@ -30,7 +30,8 @@ sealed class Store : IDisposable
             create index if not exists entries_by_kind on entries(kind,created);
             create table if not exists receipts(ts integer, id text, outcome text, chain text);
             create virtual table if not exists terms using fts5(id unindexed, words);
-            pragma user_version=1;
+            create table if not exists messages(id text primary key, job text unique, parent text, reaction text default '', receipt text default 'Received');
+            pragma user_version=2;
             """);
     }
     SqliteCommand Command(string sql, params object[] args)
@@ -72,6 +73,35 @@ sealed class Store : IDisposable
     public Item[] Recent(string kind, int count = 40) =>
         Rows("kind=$p0 order by rowid desc limit $p1", kind, count).Select(x => x.Display()).ToArray();
 
+    public void RecordMessage(string job, string text, string parent)
+    {
+        var id = Add("chat", "You", text);
+        Run("insert into messages(id,job,parent) values($p0,$p1,$p2)", id, job, parent);
+    }
+    public string Quote(string job)
+    {
+        string id = Scalar("select parent from messages where job=$p0", job);
+        if (id == "" || Find(id) is not { Kind: "chat" } original) return "";
+        return original.Body[..Math.Min(420, original.Body.Length)];
+    }
+    public Item[] Chat()
+    {
+        var entries = Rows("kind='chat' order by rowid desc limit 40").Reverse().ToArray();
+        var meta = new Dictionary<string, (string Receipt, string Reaction, string Parent)>();
+        using (var cmd = Command("select id,receipt,reaction,parent from messages where id in (select id from entries where kind='chat' order by rowid desc limit 40)"))
+        using (var reader = cmd.ExecuteReader())
+            while (reader.Read()) meta[reader.GetString(0)] = (reader.GetString(1), reader.GetString(2), reader.GetString(3));
+        long previous = 0;
+        return entries.Select(e =>
+        {
+            var m = meta.GetValueOrDefault(e.Id);
+            string quote = "";
+            if (!string.IsNullOrEmpty(m.Parent) && Find(m.Parent) is { Kind: "chat" } parent) quote = parent.Body[..Math.Min(95, parent.Body.Length)].Replace('\n', ' ');
+            string stamp = e.Created - previous >= 900 ? DateTimeOffset.FromUnixTimeSeconds(e.Created).LocalDateTime.ToString("MMM d  h:mm tt") : "";
+            previous = e.Created;
+            return e.Display() with { Receipt = m.Receipt ?? "", Reaction = m.Reaction ?? "", Quote = quote, Stamp = stamp };
+        }).ToArray();
+    }
     static IEnumerable<string> Words(string text) => Regex.Matches(text.ToLowerInvariant(), @"[\p{L}\p{N}]{2,}")
         .Select(m => Hash(m.Value)).Distinct().Take(128);
     public string Recall(string query)
@@ -98,6 +128,8 @@ sealed class Store : IDisposable
     public void Move(Entry e, string status, string? body = null, string kind = "task")
     {
         Run("update entries set status=$p1,body=$p2,kind=$p3 where id=$p0", e.Id, status, Seal(body ?? e.Body), kind);
+        if (kind == "task" && status is "Completed" or "Cancelled" or "Failed" or "Resource limit" or "Unavailable" or "Expired" or "Investigating")
+            Run("update messages set receipt=$p1 where job=$p0", e.Id, status switch { "Investigating" => "Read", "Completed" => "Responded", _ => status });
         Audit(e.Id, status);
     }
     public void Audit(string id, string action)

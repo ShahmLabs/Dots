@@ -62,9 +62,14 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
     }
     public string Suggest(string command)
     {
+        if (command.StartsWith("/open "))
+        {
+            var app = DesktopApps.Prepare(command[6..].Trim());
+            return app == null ? "That app isn’t available. I can open " + DesktopApps.Available + "." : Queue(app);
+        }
         if (command.StartsWith("/discord "))
         {
-            var external = Discord.Preview(root, command[9..]);
+            var external = DiscordChannel.Preview(root, command[9..]);
             return external == null ? "Discord is disconnected or the request is unsupported." : Queue(external);
         }
         if (command.StartsWith("/focus ")) return Focus(command[7..]);
@@ -91,6 +96,8 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
     {
         var c = Change.Parse(e);
         bool add = c.Before == "absent";
+        if (c.Kind == "Open")
+            return new(e.Id, "Open " + c.Name, $"Start this application on the desktop without arguments. It may restore prior windows. Close it manually to exit.\n{e.Id} · Expires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest);
         if (c.Kind == "Discord")
         {
             var effect = c.Content == "read" ? "Read five messages into chat." :
@@ -127,9 +134,17 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
             return "Approval unavailable.";
         if (c.Kind is "Research" or "Discord")
         {
-            if (c.Kind == "Discord" && Discord.Preview(root, c.Content) != c) { db.Move(e, "Invalidated"); return "Discord connection changed."; }
+            if (c.Kind == "Discord" && DiscordChannel.Preview(root, c.Content) != c) { db.Move(e, "Invalidated"); return "Discord connection changed."; }
             db.Move(e, "Approved");
             return c.Kind + " approved.";
+        }
+        if (c.Kind == "Open")
+        {
+            db.Move(e, "Executing");
+            string result = "";
+            try { result = DesktopApps.Launch(c, () => allowed() && e.Due > Now); } catch (Exception) { }
+            db.Move(e, result == "" ? "Unconfirmed" : "Completed");
+            return result == "" ? "Could not confirm launch. Check the desktop." : result;
         }
         if (c.Kind == "Focus")
         {

@@ -7,6 +7,10 @@ Check(Tools.SelectModel(models.Reverse()) == models[0], "27B first");
 Check(Tools.SelectModel([models[3], models[2]]) == models[2], "9B before 4B");
 Check(Tools.SelectModel([models[3]]) == models[3] && Tools.SelectModel(["unknown"]) == null, "4B or no inference");
 var context = new Context(false, false, false, 8192, "", true, false, 5, 0);
+Check((context with { Cpu = 94, Ram = 94, Gpu = 94, Commit = 94 }).Gate(cfg) == "" &&
+    new[] { context with { Cpu = 95 }, context with { Ram = 95 }, context with { Gpu = 95 }, context with { Commit = 95 } }.All(c => c.Gate(cfg) == "Resource pressure"), "95% resource boundary");
+Check(DiscordBot.Accept(1, 2, 1, 2, false) && !DiscordBot.Accept(1, 2, 3, 2, false) && !DiscordBot.Accept(1, 2, 1, 3, false) && !DiscordBot.Accept(1, 2, 1, 2, true), "Discord owner and channel");
+Check(Tools.Partial("{\"tool\":\"none\",\"answer\":\"hello") == "hello" && Tools.Partial("{\"tool\":\"app\",\"answer\":\"name") == "" && Tools.Partial("{\"answer\":\"/note foo") == "", "only stream answer content");
 Agent Start() => new(root, cfg, () => context);
 static void Check(bool ok, string label)
 {
@@ -47,11 +51,14 @@ using (var a = Start())
     Decide(skill, "deny");
     Check(!Directory.Exists(Path.Combine(root, "Skills")), "rejected skill stays inactive");
     Decide(Send("/skill daily /health").Approvals.Single());
-    Send("/run daily");
+    var queued = Send("/run daily");
+    Check(queued.Chat.Last().Receipt == "Received" && Call("state", id: queued.Version).Unchanged, "persisted delivery and unchanged poll");
     Check(Send("/health").Notice == "Already queued.", "deduplication");
     a.Tick();
     for (int i = 0; i < 100 && Call().Status == "Investigating"; i++) await Task.Delay(25);
     Check(Call().Chat.Last().Body.Contains("RAM available"), "approved skill readback");
+    var chat = Call().Chat;
+    Check(chat.Any(m => m.Receipt == "Responded") && Call("react", "👍", chat.Last().Id).Chat.Last().Reaction == "👍", "response receipt and reaction");
     var m = Send("/remember morning coffee").Memory.Single();
     Call("edit", "morning tea", m.Id);
     using (var db = new Store(dbFile)) Check(db.Recall("tea") == "morning tea" && db.Recall("coffee") == "", "memory correction and retrieval");

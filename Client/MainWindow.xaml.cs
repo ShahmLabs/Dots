@@ -1,6 +1,9 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Collections.ObjectModel;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,8 +27,10 @@ public partial class MainWindow : Window
     SpeechSynthesizer? reader;
     readonly Connection link = new();
     readonly SemaphoreSlim serial = new(1);
-    readonly Forms.NotifyIcon tray = new() { Icon = System.Drawing.SystemIcons.Application, Text = "Dots", Visible = true };
+    readonly Forms.NotifyIcon tray = new() { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!), Text = "Dots", Visible = true };
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(3) };
+    readonly ObservableCollection<Item> messages = new();
+    string replying = "", motion = "";
     bool exiting;
     State? last;
     DateTime lastAlert;
@@ -33,6 +38,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Chat.ItemsSource = messages;
+        IsVisibleChanged += (_, _) => { Animate(IsVisible ? Status.Text : "Hidden"); timer.Interval = TimeSpan.FromMilliseconds(IsVisible ? 350 : 6000); };
         Directory.CreateDirectory(data);
         SourceInitialized += (_, _) =>
         {
@@ -53,7 +60,7 @@ public partial class MainWindow : Window
         menu.Items.Add("Stop work", null, async (_, _) => await Call(new("stop")));
         menu.Items.Add("Exit client", null, (_, _) => { exiting = true; Close(); });
         tray.ContextMenuStrip = menu;
-        tray.Click += (_, e) => { if (e is Forms.MouseEventArgs { Button: Forms.MouseButtons.Left }) Open(); };
+        tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Open(); };
         tray.BalloonTipClicked += (_, _) => Open();
         Closing += (_, e) => { if (!exiting) { e.Cancel = true; Hide(); } else tray.Dispose(); };
         timer.Tick += async (_, _) => { if (serial.CurrentCount > 0) await Call(new("state")); };
@@ -71,15 +78,83 @@ public partial class MainWindow : Window
         var selected = list.SelectedItem as Item;
         list.ItemsSource = items;
         if (selected != null) list.SelectedItem = items.FirstOrDefault(i => i.Id == selected.Id && i.Digest == selected.Digest);
-        if (list.Name == "Chat" && items.Length > 0)
-            list.Dispatcher.InvokeAsync(() => list.ScrollIntoView(items.Last()), DispatcherPriority.Loaded);
+
+    }
+    void Animate(string state)
+    {
+        if (!IsVisible) state = "Hidden";
+        if (state == motion) return;
+        motion = state;
+        var transforms = (TransformGroup)Eyes.RenderTransform;
+        var blink = (ScaleTransform)transforms.Children[0];
+        var look = (TranslateTransform)transforms.Children[1];
+        var bob = (TranslateTransform)Face.RenderTransform;
+        blink.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        look.BeginAnimation(TranslateTransform.XProperty, null);
+        bob.BeginAnimation(TranslateTransform.YProperty, null);
+        Face.Opacity = 1;
+        if (!IsVisible || !SystemParameters.ClientAreaAnimation) return;
+        if (state is "Investigating" or "Queued")
+            look.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-6, 6, TimeSpan.FromMilliseconds(620)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+        else if (state is "Responding" or "Awaiting approval")
+            bob.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, state == "Responding" ? -2 : -4, TimeSpan.FromMilliseconds(state == "Responding" ? 180 : 650)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+        else if (state.StartsWith("Ready"))
+        {
+            var animation = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever, Duration = TimeSpan.FromSeconds(5) };
+            foreach (var (time, value) in new[] { (0, 1.0), (4450, 1.0), (4540, .12), (4630, 1.0) })
+                animation.KeyFrames.Add(new LinearDoubleKeyFrame(value, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(time))));
+            blink.BeginAnimation(ScaleTransform.ScaleYProperty, animation);
+        }
+        else Face.Opacity = .5;
+    }
+    void Display(Item[] chat, string draft)
+    {
+        var rows = draft == "" ? chat : chat.Append(new Item("draft", "Writing", draft)).ToArray();
+        if (messages.SequenceEqual(rows)) return;
+        int i = 0;
+        while (i < rows.Length && i < messages.Count && rows[i] == messages[i]) i++;
+        while (messages.Count > i) messages.RemoveAt(messages.Count - 1);
+        for (; i < rows.Length; i++) messages.Add(rows[i]);
+        Chat.Visibility = rows.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Empty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (rows.Length > 0) Dispatcher.InvokeAsync(() => { if (messages.Count > 0) Chat.ScrollIntoView(messages.Last()); }, DispatcherPriority.Loaded);
+    }
+    void ClearReply(object? sender, RoutedEventArgs e) { replying = ""; ReplyBar.Visibility = Visibility.Collapsed; }
+    void MessageMenu(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not Border { DataContext: Item item } target || item.Id is "draft" or "sending") return;
+        e.Handled = true;
+        var menu = new ContextMenu { PlacementTarget = target, Padding = new Thickness(5) };
+        var reactions = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var symbol in new[] { "🩷", "👍", "👎", "🦋", "😂", "✅", "🔥" })
+        {
+            var b = new Button { Content = symbol, FontFamily = new FontFamily("Segoe UI Emoji"), FontSize = 17, Padding = new Thickness(5) };
+            b.Click += async (_, _) => { menu.IsOpen = false; await Call(new("react", symbol, item.Id)); };
+            reactions.Children.Add(b);
+        }
+        menu.Items.Add(reactions);
+        var reply = new MenuItem { Header = "←   Reply" };
+        reply.Click += (_, _) => { replying = item.Id; Quoted.Text = item.Body.Replace('\n', ' '); ReplyBar.Visibility = Visibility.Visible; Input.Focus(); };
+        var copy = new MenuItem { Header = "Copy" };
+        copy.Click += (_, _) => { try { Clipboard.SetText(item.Body); } catch (COMException) { Notice.Text = "Clipboard is busy."; } };
+        menu.Items.Add(reply); menu.Items.Add(copy);
+        menu.IsOpen = true;
     }
     async Task<bool> Call(Request q)
     {
         await serial.WaitAsync();
         try
         {
-            var s = await link.Call(q);
+            if (q.Op == "state" && last != null) q = q with { Id = last.Version };
+            var s = await link.Call(q, q.Op == "send" ? () => Display((last?.Chat ?? []).Append(new Item("sending", "You   Sending", q.Text, Receipt: "Sent")).ToArray(), "") : null);
+            if (s.Unchanged && last != null)
+            {
+                timer.Interval = TimeSpan.FromMilliseconds(!IsVisible ? 6000 : s.Status is "Queued" or "Investigating" or "Responding" ? 150 : 2000);
+                if (IsVisible) Display(last.Chat, s.Draft);
+                return true;
+            }
+            timer.Interval = TimeSpan.FromMilliseconds(!IsVisible ? 5000 : s.Status is "Queued" or "Investigating" or "Responding" ? 150 : 2000);
+            Animate(s.Status);
             Status.Text = s.Status;
             Mode.Text = link.Remote ? "Paired to desktop" : "Local desktop";
             Stop.Content = s.Status == "Stopped" && !link.Remote ? "\uE768" : "\uE71A";
@@ -91,12 +166,12 @@ public partial class MainWindow : Window
             {
                 ProfileName.Text = s.Name; Instructions.Text = s.Instructions;
             }
-            Model.Text = s.Model == "" ? "Model selection · 27B, 9B, 4B" : "Last used · " + s.Model;
+            Model.Text = (s.Model == "" ? "Model selection · 27B, 9B, 4B" : "Last used · " + s.Model) + "\nDiscord · " + s.DiscordStatus;
             Bind(Scheduled, s.Scheduled ?? []);
             SetProp(new WindowInteropHelper(this).Handle, "Dots.Status.v1", s.Status switch
             {
                 "Ready" or "Ready · offline tools" => 1,
-                "Investigating" => 2,
+                "Investigating" or "Responding" or "Queued" => 2,
                 "Awaiting approval" => 3,
                 _ => 4
             });
@@ -105,10 +180,10 @@ public partial class MainWindow : Window
             if (q.Op == "pair") Pairing.Clear();
             NothingPending.Visibility = s.Approvals.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             Pending.Visibility = s.Approvals.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            Review.Background = s.Approvals.Length > 0 ? System.Windows.Media.Brushes.DarkGoldenrod : System.Windows.Media.Brushes.Transparent;
+            Review.Background = s.Approvals.Length > 0 ? System.Windows.Media.Brushes.DodgerBlue : System.Windows.Media.Brushes.Transparent;
             Chat.Visibility = s.Chat.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             Empty.Visibility = s.Chat.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            Bind(Chat, s.Chat); Bind(Tasks, s.Tasks); Bind(Approvals, s.Approvals); Bind(Memory, s.Memory); Bind(Devices, s.Devices);
+            Display(s.Chat, s.Draft); Bind(Tasks, s.Tasks); Bind(Approvals, s.Approvals); Bind(Memory, s.Memory); Bind(Devices, s.Devices);
             var newest = s.Chat.LastOrDefault();
             if (!s.Quiet && !IsActive && Mute.IsChecked != true && last != null && DateTime.Now > lastAlert.AddMinutes(2)
                 && (s.Approvals.Length > last.Approvals.Length || newest != last.Chat.LastOrDefault() && newest?.Title.StartsWith("You") == false))
@@ -129,6 +204,9 @@ public partial class MainWindow : Window
         catch (Exception)
         {
             SetProp(new WindowInteropHelper(this).Handle, "Dots.Status.v1", 5);
+            last = null;
+            Animate("Offline");
+            timer.Interval = TimeSpan.FromSeconds(3);
             Status.Text = "Disconnected · retrying";
             if (q.Op != "state") Notice.Text = "No confirmation received. Check history before retrying.";
             return false;
@@ -140,7 +218,9 @@ public partial class MainWindow : Window
         var text = Input.Text.Trim();
         if (text == "") return;
         Input.Clear();
-        if (await Call(new("send", text)) && last?.Notice.StartsWith("Review") == true) NavigateTo(2);
+        string parent = replying;
+        ClearReply(null, e);
+        if (await Call(new("send", text, parent)) && last?.Notice.StartsWith("Review") == true) NavigateTo(2);
     }
     void MessageKey(object sender, KeyEventArgs e) { if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None) { e.Handled = true; SendClick(sender, e); } }
     async void StopClick(object sender, RoutedEventArgs e) => await Call(new(Stop.ToolTip.ToString() == "Resume" ? "resume" : "stop"));

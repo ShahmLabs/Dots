@@ -51,7 +51,7 @@ final class Link {
     boolean paired(){return prefs.contains("pair");}
     void clear(){prefs.edit().clear().apply();}
 
-    JSONObject call(String op,String text,String id,String digest) throws Exception {
+    JSONObject call(String op,String text,String id,String digest,Runnable written) throws Exception {
         boolean pair=op.equals("pair");
         String[] v=(pair?text:read("pair")).trim().split("\\s+");
         if(v.length!=3 || !v[0].matches("[0-9.]+") || !v[1].matches("[0-9A-F]{64}")) throw new IOException();
@@ -76,6 +76,7 @@ final class Link {
             JSONObject q=new JSONObject().put("Op",op).put("Id",pair?"Android":id)
                 .put("Text",pair?v[2]:text).put("Token",pair?"":v[2]).put("Digest",digest);
             s.getOutputStream().write((q+"\n").getBytes(StandardCharsets.UTF_8));
+            written.run();
             BufferedInputStream in=new BufferedInputStream(s.getInputStream());
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();
             for(int b;(b=in.read())!='\n';){
@@ -85,7 +86,7 @@ final class Link {
             JSONObject state=new JSONObject(bytes.toString("UTF-8"));
             if(pair) save("pair",v[0]+" "+v[1]+" "+state.getString("Secret"));
             state.remove("Secret");
-            if(!state.toString().equals(read("cache"))) save("cache",state.toString());
+            if(!state.optBoolean("Unchanged") && state.optString("Draft").isEmpty() && !state.toString().equals(read("cache"))) save("cache",state.toString());
             return state;
         }
     }

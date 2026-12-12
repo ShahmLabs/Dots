@@ -1,5 +1,5 @@
 <Window x:Class="Dots.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Dots" Width="684" Height="790" MinWidth="464" MinHeight="480"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Icon="Dots.ico" Title="Dots" Width="684" Height="790" MinWidth="464" MinHeight="480"
  FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" TextOptions.TextFormattingMode="Display"
  Background="#181818" Foreground="#FAFAFA" WindowStartupLocation="CenterScreen">
  <Window.Resources>
@@ -54,7 +54,7 @@
     </Border>
    </DataTemplate></Setter.Value></Setter>
   </Style>
-  <Style TargetType="TextBox"><Setter Property="Background" Value="#222222"/><Setter Property="Foreground" Value="#FAFAFA"/><Setter Property="CaretBrush" Value="#F8D46A"/><Setter Property="Padding" Value="8"/><Setter Property="BorderBrush" Value="#434343"/></Style>
+  <Style TargetType="TextBox"><Setter Property="Background" Value="#222222"/><Setter Property="Foreground" Value="#FAFAFA"/><Setter Property="CaretBrush" Value="#0CAEF2"/><Setter Property="Padding" Value="8"/><Setter Property="BorderBrush" Value="#434343"/></Style>
   <Style TargetType="TabItem"><Setter Property="Foreground" Value="#F3F3F3"/><Setter Property="Visibility" Value="Collapsed"/></Style>
  </Window.Resources>
  <DockPanel>
@@ -74,19 +74,17 @@
    <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
     <Button HorizontalAlignment="Center" Background="Transparent" Padding="5,0" ToolTip="Open activity" Tag="1" Click="Navigate">
      <StackPanel>
-      <Viewbox Width="68" Height="63">
-       <Canvas Width="100" Height="90">
-        <Path Data="M 4,63 C 5,51 17,40 24,22 C 33,-4 63,-5 75,19 C 81,32 96,48 96,64 C 96,91 4,91 4,63">
-         <Path.Fill><RadialGradientBrush GradientOrigin=".28,.17" RadiusX=".81" RadiusY=".92">
-          <GradientStop Color="#FFF49D" Offset="0"/><GradientStop Color="#FFDA3B" Offset=".53"/><GradientStop Color="#F5AC00" Offset="1"/>
-         </RadialGradientBrush></Path.Fill>
-        </Path>
-        <Path Stroke="#282218" StrokeThickness="3.5" Data="M 12,35 L 19,36 M 43,37 Q 49,32 55,37 M 80,35 L 89,38"/>
-        <Ellipse Canvas.Left="18" Canvas.Top="20" Width="26" Height="31" Stroke="#282218" StrokeThickness="3.5"/>
-        <Ellipse Canvas.Left="54" Canvas.Top="20" Width="26" Height="31" Stroke="#282218" StrokeThickness="3.5"/>
-        <Path Fill="#29241B" Data="M 32,29 a 3,6 0 1 1 -.1,0 M 66,29 a 3,6 0 1 1 -.1,0 M 49,77 L 31,70 Q 25,80 31,88 L 49,82 L 67,88 Q 72,80 67,70 Z"/>
-        <Path Stroke="#302815" StrokeThickness="2.5" Data="M 44,50 Q 49,56 54,50"/>
-       </Canvas>
+      <Viewbox Name="Face" Width="50" Height="50" RenderTransformOrigin=".5,.5">
+       <Viewbox.RenderTransform><TranslateTransform/></Viewbox.RenderTransform>
+       <Canvas Width="100" Height="100">
+<Path Fill="#09B5F9" Data="M 49,4 C 78,4 98,22 98,47 C 98,73 78,90 49,90 Q 41,90 34,88 L 15,97 Q 9,99 11,93 L 15,78 C 7,70 2,60 2,47 C 2,21 22,4 49,4 Z"/>
+<Canvas x:Name="Eyes" Width="100" Height="94" RenderTransformOrigin=".5,.5">
+<Canvas.RenderTransform><TransformGroup><ScaleTransform/><TranslateTransform/></TransformGroup></Canvas.RenderTransform>
+<Rectangle Canvas.Left="29" Canvas.Top="31" Width="10" Height="18" RadiusX="5" RadiusY="5" Fill="#082134"/>
+<Rectangle Canvas.Left="61" Canvas.Top="31" Width="10" Height="18" RadiusX="5" RadiusY="5" Fill="#082134"/>
+</Canvas>
+<Path Stroke="#082134" StrokeThickness="5.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 38,60 Q 50,71 62,60"/>
+</Canvas>
       </Viewbox>
       <TextBlock Name="DotName" Text="Dot" FontWeight="SemiBold" HorizontalAlignment="Center"/>
       <TextBlock x:Name="Status" FontSize="12" HorizontalAlignment="Center" Foreground="#ACACAC" Text="Connecting…"/>
@@ -116,7 +114,7 @@
          <MenuItem Header="Keep an eye on something" Tag="Keep an eye on " Click="ChooseTool"/>
         </ContextMenu></Button.ContextMenu>
        </Button>
-       <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Background="#F8D46A" Foreground="#161616" Content="&#xE74A;" ToolTip="Send" Click="SendClick"/>
+       <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Background="#0CAEF2" Foreground="#161616" Content="&#xE74A;" ToolTip="Send" Click="SendClick"/>
        <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE720;" Name="Mic" ToolTip="Dictate locally" Click="Dictate"/>
        <Grid>
         <TextBlock Name="Hint" Text="Send a message" Margin="10,0" VerticalAlignment="Center" Foreground="#ACACAC"/>
@@ -125,6 +123,10 @@
        </Grid>
       </DockPanel>
      </Border>
+     <DockPanel Name="ReplyBar" DockPanel.Dock="Bottom" Margin="6" Visibility="Collapsed">
+      <Button DockPanel.Dock="Right" Content="×" Click="ClearReply" ToolTip="Cancel reply"/>
+      <TextBlock Name="Quoted" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#80D8FF"/>
+     </DockPanel>
      <Button DockPanel.Dock="Bottom" Name="Pending" Content="Review changes" Tag="2" Click="Navigate" Visibility="Collapsed"/>
      <Grid>
       <StackPanel Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -139,15 +141,33 @@
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value></Setter>
        </Style></ListBox.ItemContainerStyle>
        <ListBox.ItemTemplate><DataTemplate>
-        <Border x:Name="Bubble" Margin="0,8,54,8" Padding="15,10" Background="#303030" CornerRadius="19" HorizontalAlignment="Left" ToolTip="{Binding Title}">
-         <TextBox x:Name="MessageBody" Text="{Binding Body,Mode=OneWay}" TextWrapping="Wrap" BorderThickness="0" Padding="0" Background="Transparent"
-           IsReadOnly="True" IsReadOnlyCaretVisible="False" TextBlock.LineHeight="21"/>
-        </Border>
-        <DataTemplate.Triggers><DataTrigger Binding="{Binding Mine}" Value="True">
-         <Setter TargetName="Bubble" Property="HorizontalAlignment" Value="Right"/>
-         <Setter TargetName="Bubble" Property="Background" Value="#F8D46A"/><Setter TargetName="MessageBody" Property="Foreground" Value="#241D0D"/>
-         <Setter TargetName="Bubble" Property="Margin" Value="54,8,0,8"/>
-        </DataTrigger></DataTemplate.Triggers>
+        <StackPanel>
+         <TextBlock Name="Time" Foreground="#ADADAD" FontSize="12" Text="{Binding Stamp}" HorizontalAlignment="Center" Margin="0,15,0,10"/>
+         <StackPanel Name="Row" HorizontalAlignment="Left" Margin="0,2,52,2">
+          <Border x:Name="Bubble" Padding="14,9" Background="#2B2B2B" CornerRadius="18" ToolTip="{Binding Title}" MouseRightButtonUp="MessageMenu">
+           <StackPanel>
+            <Border Name="QuoteBox" Padding="8,4" BorderThickness="2,0,0,0" BorderBrush="#CCFFFFFF" Background="#26000000" Margin="0,0,0,5">
+             <TextBlock Text="{Binding Quote}" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="White"/>
+            </Border>
+            <TextBlock Text="{Binding Body}" TextWrapping="Wrap" FontSize="14" LineHeight="20" Foreground="#FAFAFA"/>
+           </StackPanel>
+          </Border>
+          <TextBlock Name="Receipt" Text="{Binding Meta}" FontSize="11" Margin="9,2,8,4" Foreground="#B4B4B4" FontFamily="Segoe UI, Segoe UI Emoji"/>
+         </StackPanel>
+        </StackPanel>
+        <DataTemplate.Triggers>
+         <DataTrigger Binding="{Binding Mine}" Value="True">
+          <Setter TargetName="Row" Property="HorizontalAlignment" Value="Right"/>
+          <Setter TargetName="Bubble" Property="Background" Value="#00A8F2"/>
+          <Setter TargetName="Row" Property="Margin" Value="52,3,0,5"/>
+          <Setter TargetName="Receipt" Property="HorizontalAlignment" Value="Right"/>
+         </DataTrigger>
+         <DataTrigger Binding="{Binding Stamp}" Value=""><Setter TargetName="Time" Property="Visibility" Value="Collapsed"/></DataTrigger>
+         <DataTrigger Binding="{Binding Quote}" Value=""><Setter TargetName="QuoteBox" Property="Visibility" Value="Collapsed"/></DataTrigger>
+         <DataTrigger Binding="{Binding Meta}" Value=""><Setter TargetName="Receipt" Property="Visibility" Value="Collapsed"/></DataTrigger>
+         <DataTrigger Binding="{Binding Receipt}" Value="Read"><Setter TargetName="Receipt" Property="Foreground" Value="#62C9FF"/></DataTrigger>
+         <DataTrigger Binding="{Binding Receipt}" Value="Responded"><Setter TargetName="Receipt" Property="Foreground" Value="#62C9FF"/></DataTrigger>
+        </DataTemplate.Triggers>
        </DataTemplate></ListBox.ItemTemplate>
       </ListBox>
      </Grid>
@@ -163,7 +183,7 @@
     <TabItem Header="Approvals"><DockPanel>
      <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right">
       <Button Content="Deny" Tag="deny" Click="ActionClick" Margin="0,0,8,0"/>
-      <Button Content="Approve selected" Background="#F8D46A" Foreground="#161616" Tag="approve" Click="ActionClick"/>
+      <Button Content="Approve selected" Background="#0CAEF2" Foreground="#161616" Tag="approve" Click="ActionClick"/>
      </StackPanel>
      <Grid>
       <TextBlock Name="NothingPending" Text="No pending approvals" Foreground="#ACACAC" HorizontalAlignment="Center" VerticalAlignment="Center"/>

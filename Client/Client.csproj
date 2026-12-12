@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
+    <ApplicationIcon>../Dots.ico</ApplicationIcon>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -10,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Protocol.cs" />
+    <Resource Include="../Dots.ico" Link="Dots.ico" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="System.Speech" Version="8.0.0" />

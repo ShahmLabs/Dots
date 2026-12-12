@@ -15,22 +15,79 @@ public class Main extends Activity {
     final ExecutorService io=Executors.newSingleThreadExecutor();
     final Handler handler=new Handler(Looper.getMainLooper());
     Link link;
-    TextView status,name;
+    TextView status,name,replyBar,stream;
+    ImageView face;
+    android.animation.ObjectAnimator motion;
+    String lastMotion="";
+    JSONObject replying;
+    void animateFace(String next){
+        if(!resumed || lastMotion.equals(next))return;
+        lastMotion=next;
+        if(motion!=null)motion.cancel();
+        face.setTranslationY(0);face.setRotation(0);face.setAlpha(1f);
+        if(next.equals("Queued") || next.equals("Investigating")){
+            motion=android.animation.ObjectAnimator.ofFloat(face,"rotation",-8f,8f);motion.setDuration(640);
+        }else if(next.equals("Responding") || next.equals("Awaiting approval")){
+            motion=android.animation.ObjectAnimator.ofFloat(face,"translationY",0,-dp(3));motion.setDuration(next.equals("Responding")?180:640);
+        }else if(next.startsWith("Ready")){
+            motion=android.animation.ObjectAnimator.ofFloat(face,"translationY",0,-dp(1));motion.setDuration(1900);
+        }else{face.setAlpha(.55f);return;}
+        motion.setRepeatCount(-1);motion.setRepeatMode(2);motion.start();
+    }
+    void messageMenu(JSONObject item,View anchor){
+        android.widget.PopupWindow pop=new android.widget.PopupWindow(this);
+        LinearLayout panel=row(1),emojis=row(0);
+        panel.setBackground(shape(0xff303030,18));panel.setPadding(dp(6),dp(6),dp(6),dp(6));
+        for(String icon:new String[]{"🩷","👍","👎","🦋","😂","✅","🔥"}){
+            TextView t=label(icon,19,false);
+            t.setOnClickListener(v->{pop.dismiss();if(online)send("react",icon,item);});emojis.addView(t);
+        }
+        panel.addView(emojis);
+        TextView reply=label("↩   Reply",15,false);
+        reply.setOnClickListener(v->{
+            pop.dismiss();replying=item;replyBar.setText("×    "+item.optString("Body"));replyBar.setVisibility(View.VISIBLE);input.requestFocus();
+        });
+        if(online)panel.addView(reply);
+        TextView copy=label("⧉   Copy",15,false);
+        copy.setOnClickListener(v->{pop.dismiss();getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("Dots",item.optString("Body")));});
+        panel.addView(copy);
+        pop.setContentView(panel);pop.setWidth(-2);pop.setHeight(-2);pop.setFocusable(true);pop.setOutsideTouchable(true);pop.setElevation(dp(6));
+        pop.showAsDropDown(anchor);
+    }
+    void resetReply(){replying=null;replyBar.setVisibility(View.GONE);}
+    void draft(String text){
+        if(!tab.equals("Chat") || text.isEmpty())return;
+        if(stream==null){
+            stream=label("",16,false);stream.setBackground(shape(0xff2b2b2b,18));
+            stream.setPadding(dp(14),dp(9),dp(14),dp(9));list.addView(stream,-2,-2);
+        }
+        if(!stream.getText().toString().equals(text)){stream.setText(text);scroll.post(()->scroll.scrollTo(0,list.getHeight()));}
+    }
     Button menu;
-    void go(String page){tab=page;input.setText("");scroll.scrollTo(0,0);render();}
+    void go(String page){resetReply();tab=page;input.setText("");scroll.scrollTo(0,0);render();}
     GradientDrawable shape(int color,int radius){
         GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(dp(radius));bg.setColor(color);return bg;
     }
     void bubble(JSONObject item){
         boolean mine=item.optBoolean("Mine");
-        TextView v=label(item.optString("Body"),16,false);
-        v.setTextIsSelectable(true);if(mine)v.setTextColor(0xff201b12);
-        v.setBackground(shape(mine?0xfff8d46a:0xff303030,20));
+        if(!item.optString("Stamp").isEmpty()){
+            TextView time=label(item.optString("Stamp"),12,false);time.setGravity(Gravity.CENTER);time.setTextColor(0xffaaaaaa);list.addView(time);
+        }
+        String quote=item.optString("Quote");
+        TextView v=label((quote.isEmpty()?"":"↩ "+quote+"\n")+item.optString("Body"),15,false);
+        v.setTextColor(0xffffffff);
+        if(!item.optString("Id").equals("sending"))v.setOnLongClickListener(view->{messageMenu(item,view);return true;});
+        v.setBackground(shape(mine?0xff00a8f2:0xff2b2b2b,20));
         v.setPadding(dp(14),dp(10),dp(14),dp(10));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);
         p.gravity=mine?Gravity.END:Gravity.START;
         p.setMargins(mine?dp(36):0,dp(6),mine?0:dp(36),dp(6));
         list.addView(v,p);
+        String meta=item.optString("Meta");
+        if(!meta.isEmpty()){
+            TextView r=label(meta,12,false);r.setTextColor(mine?0xff72cfff:0xffeeeeee);r.setGravity(mine?Gravity.END:Gravity.START);
+            r.setPadding(dp(8),0,dp(8),dp(2));list.addView(r);
+        }
     }
     void tools(View anchor){
         PopupMenu popup=new PopupMenu(this,anchor);
@@ -85,12 +142,14 @@ public class Main extends Activity {
         menu=button("☰",this::pages);menu.setContentDescription("Menu");menu.setTextSize(20);
         top.addView(menu,dp(58),dp(44));
         LinearLayout identity=row(1);identity.setGravity(Gravity.CENTER);
-        ImageView face=new ImageView(this);face.setImageResource(R.drawable.dot);
+        face=new ImageView(this);face.setImageResource(R.drawable.logo);
         identity.addView(face,dp(58),dp(52));name=label("Dot",16,true);name.setPadding(0,0,0,0);
         name.setGravity(Gravity.CENTER);identity.addView(name);status=label("Offline",12,false);status.setTextColor(0xffaaaaaa);status.setGravity(Gravity.CENTER);identity.addView(status);
         identity.setOnClickListener(v->go(tab.equals("Chat")?"Tasks":"Chat"));
         grow(top,identity);top.addView(button("Stop",()->send("stop","",null)),dp(58),dp(44));layout.addView(top);
         scroll=new ScrollView(this);scroll.setFillViewport(true);list=row(1);scroll.addView(list);layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        replyBar=label("",14,false);replyBar.setSingleLine();replyBar.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        replyBar.setOnClickListener(v->resetReply());layout.addView(replyBar);resetReply();
         actions=row(0);input=new EditText(this);input.setMaxLines(4);input.setBackground(null);input.setPadding(dp(10),0,dp(8),0);input.setTextSize(15);layout.addView(actions);
         setContentView(layout);
         try{
@@ -101,7 +160,7 @@ public class Main extends Activity {
         }catch(Exception e){status.setText("Storage unavailable");}
     }
     void render(){
-        list.removeAllViews();list.setGravity(Gravity.TOP);actions.removeAllViews();input.setEnabled(true);
+        stream=null;list.removeAllViews();list.setGravity(Gravity.TOP);actions.removeAllViews();input.setEnabled(true);
         name.setText(state==null?"Dot":state.optString("Name","Dot"));
         actions.setBackground(null);
         if(!tab.equals("Chat")){
@@ -175,33 +234,43 @@ public class Main extends Activity {
             Button plus=button("+",()->{});plus.setTextSize(21);plus.setOnClickListener(this::tools);
             plus.setContentDescription("Suggestions");actions.addView(plus,dp(40),dp(40));
             input.setHint("Send a message");grow(actions,input);input.setEnabled(online);
-            Button submit=button("↑",()->send("send",input.getText().toString(),null));
-            submit.setTextColor(0xff161616);submit.setContentDescription("Send");submit.setTextSize(20);submit.setBackground(shape(0xfff8d46a,22));
+            Button submit=button("↑",()->send("send",input.getText().toString(),replying));
+            submit.setTextColor(0xffffffff);submit.setContentDescription("Send");submit.setTextSize(20);submit.setBackground(shape(0xff0cb2f6,22));
             actions.addView(submit,dp(40),dp(40));
-            scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
+            scroll.post(()->scroll.scrollTo(0,list.getHeight()));
         }
     }
     void send(String op,String text,JSONObject item){
         if(link==null || (waiting && op.equals("state")) || !link.paired() && !op.equals("pair"))return;
         waiting=true;
+        String version=op.equals("state") && state!=null && online?state.optString("Version"):"";
         io.execute(()->{
             try{
-                JSONObject next=link.call(op,text,item==null?"":item.optString("Id"),item==null?"":item.optString("Digest"));
+                JSONObject next=link.call(op,text,item==null?version:item.optString("Id"),item==null?"":item.optString("Digest"),()->{
+                    if(op.equals("send"))runOnUiThread(()->{
+                        if(!tab.equals("Chat"))return;
+                        try{bubble(new JSONObject().put("Mine",true).put("Id","sending").put("Body",text).put("Meta","✓ Sent"));}catch(JSONException ignored){}
+                    });
+                });
                 runOnUiThread(()->{
                     waiting=false;
                     if(isDestroyed())return;
-                    boolean refresh=!online || !next.toString().equals(previous);
+                    if(next.optBoolean("Unchanged")){draft(next.optString("Draft"));return;}
+                    boolean refresh=!online || !next.toString().equals(previous) || op.equals("send");
                     if(online && !next.optBoolean("Quiet") && state!=null &&
                         next.optJSONArray("Approvals").length()>state.optJSONArray("Approvals").length()) notifyUser();
                     state=next;previous=next.toString();online=true;
-                    status.setText(state.optString("Status"));
+                    status.setText(state.optString("Status"));animateFace(status.getText().toString());
                     if(op.equals("pair"))tab="Chat";
                     if(op.equals("send") || op.equals("pair"))input.setText("");
                     String notice=state.optString("Notice");
                     if(!notice.isEmpty())Toast.makeText(this,notice,Toast.LENGTH_LONG).show();
+                    if(op.equals("send"))resetReply();
                     if(refresh)render();
+                    draft(next.optString("Draft"));
+                    if(op.equals("send")){handler.removeCallbacks(poll);if(resumed)handler.postDelayed(poll,160);}
                 });
-            }catch(Exception e){runOnUiThread(()->{waiting=false;online=false;status.setText("Offline · read only");render();});}
+            }catch(Exception e){runOnUiThread(()->{waiting=false;online=false;status.setText("Offline · read only");animateFace("Offline");render();});}
         });
     }
     void notifyUser(){
@@ -211,8 +280,9 @@ public class Main extends Activity {
         n.notify(1,new Notification.Builder(this,"review").setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Dots").setContentText("Review pending changes").setAutoCancel(true).build());
     }
-    final Runnable poll=new Runnable(){public void run(){send("state","",null);handler.postDelayed(this,5000);}};
-    protected void onResume(){super.onResume();handler.post(poll);}
-    protected void onPause(){handler.removeCallbacks(poll);super.onPause();}
+    boolean resumed;
+    final Runnable poll=new Runnable(){public void run(){send("state","",null);handler.postDelayed(this,state!=null && state.optString("Status").matches("Queued|Investigating|Responding")?220:2800);}};
+    protected void onResume(){super.onResume();resumed=true;lastMotion="";animateFace(status.getText().toString());handler.post(poll);}
+    protected void onPause(){resumed=false;if(motion!=null)motion.cancel();handler.removeCallbacks(poll);super.onPause();}
     protected void onDestroy(){io.shutdown();super.onDestroy();}
 }
