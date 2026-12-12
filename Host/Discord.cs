@@ -12,7 +12,8 @@ static class DiscordChannel
     public static bool Configure(string path, Request request)
     {
         var ids = request.Id.Split(' ');
-        if (ids.Length != 3 || ids.Any(id => !Regex.IsMatch(id, @"\A[1-9][0-9]{16,19}\z") || !ulong.TryParse(id, out _))) return false;
+        if (ids.Length != 3 || ids[1] == "0" || ids.Any(id => id != "0" &&
+            (!Regex.IsMatch(id, @"\A[1-9][0-9]{16,19}\z") || !ulong.TryParse(id, out _)))) return false;
         byte[] encrypted;
         try
         {

@@ -9,7 +9,7 @@ Check(Tools.SelectModel([models[3]]) == models[3] && Tools.SelectModel(["unknown
 var context = new Context(false, false, false, 8192, "", true, false, 5, 0);
 Check((context with { Cpu = 94, Ram = 94, Gpu = 94, Commit = 94 }).Gate(cfg) == "" &&
     new[] { context with { Cpu = 95 }, context with { Ram = 95 }, context with { Gpu = 95 }, context with { Commit = 95 } }.All(c => c.Gate(cfg) == "Resource pressure"), "95% resource boundary");
-Check(DiscordBot.Accept(1, 2, 1, 2, false) && !DiscordBot.Accept(1, 2, 3, 2, false) && !DiscordBot.Accept(1, 2, 1, 3, false) && !DiscordBot.Accept(1, 2, 1, 2, true), "Discord owner and channel");
+Check(DiscordBot.Accept(1, 2, 1, 2, false) && !DiscordBot.Accept(1, 2, 3, 2, false) && !DiscordBot.Accept(1, 2, 1, 3, false) && !DiscordBot.Accept(1, 2, 1, 2, true), "Discord owner and server boundary");
 Check(Tools.Partial("{\"tool\":\"none\",\"answer\":\"hello") == "hello" && Tools.Partial("{\"tool\":\"app\",\"answer\":\"name") == "" && Tools.Partial("{\"answer\":\"/note foo") == "", "only stream answer content");
 Agent Start() => new(root, cfg, () => context);
 static void Check(bool ok, string label)
@@ -80,11 +80,19 @@ using (var a = Start())
         System.Text.Encoding.UTF8.GetBytes("local-fixture-only-00000"), null, System.Security.Cryptography.DataProtectionScope.CurrentUser));
     Check(a.Handle(new("discord-connect", protectedValue, ids, paired.Secret), false).Notice == "Action unavailable." &&
         !File.Exists(botFile), "a paired device cannot connect a bot");
+    Check(!DiscordChannel.Configure(botFile, new("discord-connect", protectedValue, "0 0 0")) &&
+        DiscordChannel.Configure(botFile, new("discord-connect", protectedValue, "0 123456789012345678 0")) &&
+        File.ReadAllLines(botFile)[0] == "123456789012345678", "derive server and personal owner only when a channel is supplied");
+    Call("discord-disconnect");
     Check(DiscordChannel.Configure(botFile, new("discord-connect", protectedValue, ids)) &&
         File.ReadAllLines(botFile).SequenceEqual(new[] { ids.Split(' ')[1], protectedValue, ids.Split(' ')[0], ids.Split(' ')[2] }), "protected Discord binding and channel order");
     Check(a.Handle(new("discord-disconnect", Token: paired.Secret), false).Notice == "Action unavailable." &&
         Call("discord-connect", protectedValue, ids).Notice.StartsWith("Disconnect") && File.Exists(botFile), "reject remote disconnect and silent replacement");
     Check(Call("discord-disconnect").DiscordStatus == "Not connected" && !File.Exists(botFile), "local disconnect forgets the binding");
+    context = context with { Gaming = true };
+    Check(Call("discord-connect", protectedValue, "0 123456789012345678 0").DiscordStatus.StartsWith("Saved") &&
+        Call("discord-disconnect").DiscordStatus == "Not connected", "local bot setup waits for gaming to end");
+    context = context with { Gaming = false };
     Call("revoke", id: Call().Devices.Single().Id);
     Check(Rejected(new("state", Token: paired.Secret)), "revocation");
     var expired = Send("/note expired x").Approvals.Single();

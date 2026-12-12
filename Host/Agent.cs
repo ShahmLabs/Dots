@@ -39,7 +39,7 @@ sealed class Agent : IDisposable
         if (!File.Exists(BotFile)) return;
         var binding = File.ReadAllLines(BotFile);
         if (binding.Length != 4) { BotState = binding.Length == 2 ? "Channel only" : "Check bot setup"; return; }
-        BotState = "Connecting";
+        BotState = gate == "Gaming" ? "Saved · waiting for game to close" : "Connecting";
         bot = new();
         var token = bot.Token;
         _ = Task.Run(() => DiscordBot.Listen(this, binding, token));
@@ -172,7 +172,9 @@ sealed class Agent : IDisposable
             else if (local && q.Op == "revoke" && db.Find(q.Id) is { Kind: "device" } device) db.Remove(device);
             else if (q.Op is not ("state" or "pair"))
             {
-                if (Refresh() != "") notice = "Paused · " + gate;
+                Refresh();
+                if (gate != "" && !(gate == "Gaming" && local && q.Op is "discord-connect" or "discord-disconnect"))
+                    notice = "Paused · " + gate;
                 else if (local && q.Op == "discord-connect")
                 {
                     if (File.Exists(BotFile)) notice = "Disconnect the current bot first.";

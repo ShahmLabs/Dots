@@ -6,14 +6,16 @@ using System.Text.RegularExpressions;
 
 static class DiscordBot
 {
-    public static bool Accept(ulong owner, ulong channel, ulong author, ulong source, bool bot)
-        => !bot && owner != 0 && channel != 0 && owner == author && channel == source;
+    public static bool Accept(ulong owner, ulong guild, ulong author, ulong sourceGuild, bool bot)
+        => !bot && owner != 0 && guild != 0 && owner == author && guild == sourceGuild;
 
     public static async Task Listen(Agent agent, string[] config, CancellationToken ct)
     {
         if (!ulong.TryParse(config[0], out var channel) || !ulong.TryParse(config[2], out var guildId) ||
            !ulong.TryParse(config[3], out var owner)) { agent.ReportDiscord(ct, "Check bot setup"); return; }
         while (!agent.Allowed) await Task.Delay(5000, ct);
+        ct.ThrowIfCancellationRequested();
+        agent.ReportDiscord(ct, "Connecting");
         using var client = new DiscordSocketClient(new DiscordSocketConfig
         {
             GatewayIntents = GatewayIntents.Guilds | GatewayIntents.GuildMessages,
@@ -30,11 +32,22 @@ static class DiscordBot
         {
             try
             {
-                var guild = client.GetGuild(guildId);
-                if (guild?.GetTextChannel(channel) == null) { agent.ReportDiscord(ct, "Channel unavailable"); return; }
+                var guild = client.Guilds.FirstOrDefault(g => (guildId == 0 || g.Id == guildId) && g.GetTextChannel(channel) != null);
+                if (guild == null) { agent.ReportDiscord(ct, "Install the bot and check channel access"); return; }
+                guildId = guild.Id;
                 while (!agent.Allowed) await Task.Delay(5000, ct);
                 if (!registered && !ct.IsCancellationRequested)
                 {
+                    if (owner == 0)
+                    {
+                        var app = await client.GetApplicationInfoAsync();
+                        if (app.Team != null || app.Owner == null)
+                        {
+                            agent.ReportDiscord(ct, "Enter your user ID for a team bot");
+                            return;
+                        }
+                        owner = app.Owner.Id;
+                    }
                     var commands = await guild.GetApplicationCommandsAsync();
                     while (!agent.Allowed) await Task.Delay(5000, ct);
                     ct.ThrowIfCancellationRequested();
@@ -49,20 +62,21 @@ static class DiscordBot
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
             catch (Exception) { agent.ReportDiscord(ct, "Check bot permissions"); }
         }
+        client.JoinedGuild += guild => { if (guild.GetTextChannel(channel) != null) _ = Register(); return Task.CompletedTask; };
         client.Disconnected += _ => { agent.ReportDiscord(ct, "Disconnected"); return Task.CompletedTask; };
         client.MessageReceived += message =>
         {
-            if (!Accept(owner, channel, message.Author.Id, message.Channel.Id, message.Author.IsBot) ||
-                message.Channel is not SocketGuildChannel room || room.Guild.Id != guildId || ct.IsCancellationRequested || !agent.Allowed) return Task.CompletedTask;
+            if (!registered || ct.IsCancellationRequested || message.Channel is not SocketGuildChannel room ||
+                !Accept(owner, guildId, message.Author.Id, room.Guild.Id, message.Author.IsBot)) return Task.CompletedTask;
             string mention = $@"<@!?{client.CurrentUser.Id}>";
-            if (!Regex.IsMatch(message.Content, mention)) return Task.CompletedTask;
+            if (!Regex.IsMatch(message.Content, mention) || !agent.Allowed) return Task.CompletedTask;
             return Dispatch(Regex.Replace(message.Content, mention, "").Trim(), false,
                 answer => message.Channel.SendMessageAsync(answer, allowedMentions: AllowedMentions.None, messageReference: new MessageReference(message.Id)));
         };
         client.SlashCommandExecuted += async command =>
         {
-            if (command.CommandName != "dots" || command.GuildId != guildId || ct.IsCancellationRequested || !agent.Allowed) return;
-            if (!Accept(owner, channel, command.User.Id, command.Channel.Id, command.User.IsBot))
+            if (!registered || command.CommandName != "dots" || command.GuildId != guildId || ct.IsCancellationRequested || !agent.Allowed) return;
+            if (!Accept(owner, guildId, command.User.Id, command.GuildId ?? 0, command.User.IsBot))
             {
                 await command.RespondAsync("This assistant is private.", ephemeral: true);
                 return;

@@ -47,6 +47,8 @@ public partial class MainWindow : Window
         Chat.ItemsSource = messages;
         IsVisibleChanged += (_, _) => { Animate(IsVisible ? Status.Text : "Hidden"); timer.Interval = TimeSpan.FromMilliseconds(IsVisible ? 350 : 6000); };
         Directory.CreateDirectory(data);
+        var channel = Path.Combine(data, "discord-channel.txt");
+        if (File.Exists(channel)) ChannelLink.Text = File.ReadAllText(channel).Trim();
         var settings = Path.Combine(data, "notifications.txt");
         CheckBox[] choices = [Replies, Reminders, Requests, Findings, Mute];
         if (File.Exists(settings))
@@ -293,10 +295,11 @@ public partial class MainWindow : Window
     async void ConnectDiscord(object sender, RoutedEventArgs e)
     {
         if (link.Remote) return;
-        var match = Regex.Match(ChannelLink.Text.Trim(), @"^https://discord\.com/channels/([0-9]{17,20})/([0-9]{17,20})/?$");
-        if (!match.Success || !Regex.IsMatch(OwnerId.Text.Trim(), @"^[0-9]{17,20}$"))
+        var match = Regex.Match(ChannelLink.Text.Trim(), @"^(?:https://discord\.com/channels/([0-9]{17,20})/)?([0-9]{17,20})/?$");
+        string owner = OwnerId.Text.Trim();
+        if (!match.Success || (owner != "" && !Regex.IsMatch(owner, @"^[0-9]{17,20}$")))
         {
-            Notice.Text = "Paste the server channel link and your numeric user ID.";
+            Notice.Text = "Use a channel ID or channel link and leave the user ID blank for a personal bot.";
             return;
         }
         var bytes = Encoding.UTF8.GetBytes(BotToken.Password.Trim());
@@ -305,7 +308,8 @@ public partial class MainWindow : Window
         try { encrypted = Convert.ToBase64String(ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser)); }
         catch (CryptographicException) { Notice.Text = "Windows could not protect the bot token."; return; }
         finally { CryptographicOperations.ZeroMemory(bytes); }
-        string ids = $"{match.Groups[1].Value} {match.Groups[2].Value} {OwnerId.Text.Trim()}";
+        string guild = match.Groups[1].Success ? match.Groups[1].Value : "0";
+        string ids = $"{guild} {match.Groups[2].Value} {(owner == "" ? "0" : owner)}";
         await Call(new("discord-connect", encrypted, ids));
     }
     async void DisconnectDiscord(object sender, RoutedEventArgs e)
