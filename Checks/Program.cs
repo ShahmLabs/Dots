@@ -311,4 +311,32 @@ using (var store = new Store(Path.Combine(root, "learning", "dots.db")))
     Check(denied.Memory.Single().Body == "Use one paragraph." &&
         agent.Handle(new("forget", Id: denied.Memory.Single().Id), true).Memory.Length == 0, "decline and forget learned style");
 }
+using (var agent = new Agent(Path.Combine(root, "patterns"), new Settings { ObserveApps = true, Inference = false }, () => context))
+using (var store = new Store(Path.Combine(root, "patterns", "dots.db")))
+{
+    State Read() => agent.Handle(new("state"), true);
+    State Approve(Item item) => agent.Handle(new("approve", Id: item.Id, Digest: item.Digest), true);
+    async Task<State> Health()
+    {
+        Approve(agent.Handle(new("send", "/health"), true).Approvals.Single());
+        agent.Tick();
+        for (int i = 0; i < 100 && Read().Status == "Investigating"; i++) await Task.Delay(25);
+        return Read();
+    }
+    var topic = Store.Hash("check:/health");
+    foreach (int day in new[] { 1, 3 })
+    {
+        var date = DateTime.Today.AddDays(-day);
+        var id = store.Add("sample", "Checked", "/health", digest: topic, id: topic + date.ToString("yyyyMMdd"));
+        store.Run("update entries set created=$p1 where id=$p0", id, new DateTimeOffset(date).ToUnixTimeSeconds());
+    }
+    var offered = await Health();
+    var daily = offered.Approvals.Single();
+    Check(offered.Scheduled!.Length == 0 && daily.Body.Contains("Ask before each check") && offered.Chat.Last().Id.StartsWith("tip-checks-"),
+        "three days of manual checks suggest a daily prompt without scheduling it");
+    Check(Approve(daily).Scheduled!.Length == 1 && (await Health()).Approvals.Length == 0, "an existing schedule prevents duplicate prompts");
+    store.Run("update entries set due=$p0 where kind='schedule'", Store.Now);
+    agent.Tick();
+    Check(Read().Approvals.Single().Title == "Check computer health", "learned routine waits for permission when due");
+}
 Directory.Delete(root, true);

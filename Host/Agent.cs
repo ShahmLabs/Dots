@@ -598,7 +598,11 @@ sealed partial class Agent : IDisposable
                         job.Body.StartsWith("Reminder · ") ? "reminder" :
                         status == "Completed" && job.Status != "Approved" && suggestion == "" ? "answer" : "",
                         id: review && answer.StartsWith("I found a change") ? "tip-homelab-" + job.Id : null);
-                    if (job.Status == "Approved") FollowUp(job.Id, answer);
+                    if (job.Status == "Approved")
+                    {
+                        if (db.Scalar("select id from entries where kind='plan' and digest=$p0", job.Id) != "") FollowUp(job.Id, answer);
+                        else if (status == "Completed" && Change.Parse(job) is { Kind: "Check" } check) LearnCheck(check.Content);
+                    }
                 });
             }
             draft = "";

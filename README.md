@@ -14,7 +14,9 @@ Try “Check my PC, save the results to a note called pc-report, then remind me 
 
 Routine monitoring and chat continue in the background. Dots can suggest next steps when disk space runs low, a homelab finding changes or an app routine emerges. Requests for checks, changes and schedules go through Approvals. Scheduled computer checks ask again when due. Approved reminders and read-only watches continue on their schedule. Approving a reminder confirms the schedule, not future delivery.
 
-On the desktop, **Settings → Notice app routines** samples the active foreground process name at most once a minute. It keeps one encrypted sample per app and hour each day and suggests a routine after three days in the same hour. No window titles, screen contents or keystrokes are collected. Turning it off removes samples. Existing chats, approvals and saved memories are separate. The desktop setting persists across restarts.
+On the desktop, **Settings → Notice routines** samples the active foreground process name at most once a minute. It keeps one encrypted sample per app and hour each day and suggests a routine after three days in the same hour. No window titles, screen contents or keystrokes are collected. Turning it off removes samples. Existing chats, approvals and saved memories are separate. The desktop setting persists across restarts.
+
+With Notice routines and proactive suggestions enabled, Dots also counts successful standalone PC health, running app and homelab checks by day. Routine samples keep only the check type and time. Three days in the past week can trigger a daily schedule suggestion. Approving it enables prompts. Each check still needs approval. Disabling Notice routines clears both kinds of samples.
 
 A homelab alert can suggest a recheck and a diagnostic note. Dots only proposes the note if the original issue is still present, and shows its contents for separate approval. A redirect or missing service does not prove recovery.
 
@@ -22,7 +24,7 @@ Rate two different new chat answers with 👍 to suggest a shared style, such as
 
 You can also type “I prefer shorter answers”, “Always use bullet points” or “Always reply in Arabic”. Review the proposed wording in Approvals within five minutes. Only approved preferences guide future Dots chat, and your current request takes priority. Edit them in Windows Memory or forget them on either client.
 
-React with 👎 to a disk, homelab or app routine suggestion to suppress further suggestions in that category for seven days. Problem alerts, existing plans and schedules stay active. React with 👍 on a suggestion in that category to restore suggestions sooner. Feedback stays local and never authorizes an action.
+React with 👎 to a disk, homelab, app routine or daily check suggestion to suppress further suggestions in that category for seven days. Problem alerts, existing plans and schedules stay active. React with 👍 on a suggestion in that category to restore suggestions sooner. Feedback stays local and never authorizes an action.
 
 ## Connected apps
 

@@ -162,6 +162,7 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         if (c.Before == "internal")
         {
             string effect = c.Kind == "Memory" ? "Adds a fact to local memory. Remove it in Memory." :
+                c.Content.StartsWith("/every ") && ValidSkill(c.Content.Split(' ', 3)[2]) ? "Ask before each check. Cancel future requests in Scheduled." :
                 "Starts a timer on the desktop. Cancel future runs in Scheduled.";
             return new(e.Id, c.Name, $"Proposed by your dot · {e.Id}\n{effect}\nExpires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{Describe(c.Content)}", e.Digest);
         }

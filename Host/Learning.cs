@@ -8,6 +8,33 @@ sealed partial class Agent
     const string Bullets = "Use bullet points for multi-part answers.";
     const string Tables = "Use tables when comparing options.";
 
+    void LearnCheck(string command)
+    {
+        if (!cfg.ObserveApps || !cfg.Proactive || gate != "" || !Broker.ValidSkill(command) ||
+            DeclinedSuggestion("checks")) return;
+        var schedules = db.Rows("kind='schedule'");
+        if (schedules.Length >= 12 || schedules.Any(s => s.Body == command)) return;
+
+        string topic = Hash("check:" + command);
+        string today = topic + DateTime.Today.ToString("yyyyMMdd");
+        if (db.Find(today) != null) return;
+        long since = new DateTimeOffset(DateTime.Today.AddDays(-6)).ToUnixTimeSeconds();
+        var recent = db.Rows("kind='sample' and digest=$p0 and created>=$p1", topic, since);
+        bool offered = false;
+        if (recent.Length >= 2 && !recent.Any(e => e.Status == "Suggested"))
+        {
+            broker.Suggest("/every 1440 " + command);
+            if (broker.PendingId != "")
+            {
+                string check = command switch { "/health" => "PC health", "/services" => "homelab", _ => "running apps" };
+                db.Add("chat", name, $"You’ve checked {check} on three days in the past week. Want me to ask you daily? I’ll wait for approval each time.",
+                    digest: "review", id: "tip-checks-" + Random(8));
+                offered = true;
+            }
+        }
+        db.Add("sample", offered ? "Suggested" : "Checked", command, digest: topic, id: today);
+    }
+
     string? StyleRequest(string text)
     {
         var request = text.ToLowerInvariant().TrimEnd('.', '!', ' ');
