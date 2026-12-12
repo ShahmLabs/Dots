@@ -101,7 +101,24 @@ async Task Serve(Stream stream, bool local)
                 await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = cert }, timeout.Token);
             var request = await Wire.Read<Request>(stream, 16384, timeout.Token);
             var state = agent.Handle(request, local);
-            if (!local && request.Op == "android-update")
+            if (request.Op == "windows-update")
+            {
+                timeout.CancelAfter(180000);
+                var updates = Path.Combine(root, "updates");
+                var manifest = Path.Combine(updates, "windows.json");
+                var release = File.Exists(manifest) ? JsonSerializer.Deserialize<WindowsRelease>(File.ReadAllText(manifest)) : null;
+                if (release == null || Version.Parse(release.Build) <= Version.Parse(request.Id))
+                    await Wire.Write(stream, new { Size = 0 }, timeout.Token);
+                else
+                {
+                    await using var file = File.OpenRead(Path.Combine(updates, release.Build + ".exe"));
+                    await Wire.Write(stream, new { Size = file.Length, release.Build, release.Signature }, timeout.Token);
+                    // Wait for the client to consume the JSON frame before streaming binary data.
+                    if (await stream.ReadAsync(new byte[1], timeout.Token) == 1)
+                        await file.CopyToAsync(stream, timeout.Token);
+                }
+            }
+            else if (!local && request.Op == "android-update")
             {
                 timeout.CancelAfter(120000);
                 await AndroidUpdate(stream, request.Id, timeout.Token);
@@ -142,3 +159,4 @@ static X509Certificate2 Certificate(string path)
     return new(ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser),
         (string?)null, X509KeyStorageFlags.UserKeySet);
 }
+record WindowsRelease(string Build, string Signature);

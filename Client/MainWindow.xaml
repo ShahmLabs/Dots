@@ -286,6 +286,7 @@
      </StackPanel>
      <Button Style="{StaticResource SettingRow}" Content="Notifications" Tag="6" Click="Navigate"/>
      <Button Style="{StaticResource SettingRow}" Name="BotSettings" Content="Discord" Tag="7" Click="Navigate" Visibility="Collapsed"/>
+     <Button Name="UpdateButton" Style="{StaticResource SettingRow}" Content="Check for updates" Click="UpdateClick"/>
      <Button Style="{StaticResource SettingRow}" Content="Connected devices" Tag="8" Click="Navigate"/>
      <TextBlock Name="Model" TextWrapping="Wrap" FontSize="13" Foreground="#A9A9A9" Margin="0,16,0,0" LineHeight="20"/>
     </StackPanel></ScrollViewer></TabItem>

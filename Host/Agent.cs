@@ -197,7 +197,7 @@ sealed partial class Agent : IDisposable
                 }
                 else if (db.Find(Hash(q.Token)) is not { Kind: "device" }) throw new UnauthorizedAccessException();
             }
-            if (q.Op == "android-update") return new(Status, [], [], [], [], [], Unchanged: true);
+            if (q.Op is "android-update" or "windows-update") return new(Status, [], [], [], [], [], Unchanged: true);
             broker.Expire();
             if (q.Op == "stop")
             {

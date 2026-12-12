@@ -55,6 +55,7 @@ public partial class MainWindow : Window
         Directory.CreateDirectory(data);
         var channel = Path.Combine(data, "discord-channel.txt");
         if (File.Exists(channel)) ChannelLink.Text = File.ReadAllText(channel).Trim();
+        initialChannel = ChannelLink.Text;
         var settings = Path.Combine(data, "notifications.txt");
         CheckBox[] choices = [Replies, Reminders, Requests, Findings, Mute];
         if (File.Exists(settings))
@@ -92,7 +93,7 @@ public partial class MainWindow : Window
         Closing += (_, e) => { if (!exiting) { e.Cancel = true; Hide(); } else tray.Dispose(); };
         qrLifetime.Tick += (_, _) => ClearPairing();
         reveal.Tick += (_, _) => AdvanceDraft();
-        timer.Tick += async (_, _) => { if (serial.CurrentCount > 0) await Call(new("state")); };
+        timer.Tick += async (_, _) => { if (serial.CurrentCount > 0) { await Call(new("state")); _ = CheckUpdate(false); } };
         Loaded += async (_, _) =>
         {
             if (startHidden) { startHidden = false; Hide(); } else Input.Focus();

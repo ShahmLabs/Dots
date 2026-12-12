@@ -8,7 +8,7 @@ dotnet run --project Checks -c Release | Tee-Object -FilePath "$release\checks.t
 if ($LASTEXITCODE) { throw 'Checks failed' }
 foreach ($project in 'Host','Client') {
     $folder = if ($project -eq 'Host') {'Desktop'} else {'Windows'}
-    dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o "$release\$folder"
+    dotnet publish $project "-p:Version=$version" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o "$release\$folder"
     if ($LASTEXITCODE) { throw "$project publish failed" }
 }
 & $Gradle -p Android --max-workers=2 assembleDebug
@@ -36,4 +36,16 @@ $updates = Join-Path $PSScriptRoot 'Data\updates'
 New-Item -ItemType Directory -Force $updates | Out-Null
 Copy-Item "$release\Dots.apk" "$updates\$code.tmp"
 Move-Item -LiteralPath "$updates\$code.tmp" -Destination "$updates\$code.apk" -Force
+$key = [Security.Cryptography.CngKey]::Open('Dots.Update.RSA3072')
+$rsa = [Security.Cryptography.RSACng]::new($key)
+try {
+    $exe = "$release\Windows\Dots.exe"
+    $build = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion
+    $hash = [Convert]::FromHexString((Get-FileHash $exe).Hash)
+    $sig = $rsa.SignHash($hash, 'SHA256', [Security.Cryptography.RSASignaturePadding]::Pss)
+    Copy-Item $exe "$updates\$build.tmp"
+    Move-Item -LiteralPath "$updates\$build.tmp" -Destination "$updates\$build.exe" -Force
+    [IO.File]::WriteAllText("$updates\windows.tmp", (@{Build=$build;Signature=[Convert]::ToBase64String($sig)}|ConvertTo-Json -Compress))
+    Move-Item -LiteralPath "$updates\windows.tmp" -Destination "$updates\windows.json" -Force
+} finally { $rsa.Dispose(); $key.Dispose() }
 Write-Output $archive

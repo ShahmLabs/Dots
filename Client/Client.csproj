@@ -8,6 +8,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>Dots</AssemblyName>
+    <Version>0.5.12</Version>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Protocol.cs" />
