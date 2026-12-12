@@ -2,8 +2,8 @@
 
 ## 1. AWAC
 
-- [ ] Give the desktop a persistent connection to its backend with live updates and automatic reconnection during model loads.
-- [ ] Improve loading bars using measured progress after the connection is reliable.
+- [x] Stream updates through the desktop bridge and reconnect automatically. Verified by interrupting the bridge.
+- [x] Show stage and elapsed time with a moving indicator until measured progress is available.
 
 ## 2. Dots desktop and Android
 
