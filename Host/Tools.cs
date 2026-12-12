@@ -344,13 +344,14 @@ static class Tools
             if (monitoring && round == 0 && tool == "none") tool = "health";
             if (tool == "none" && answer.Length is > 0 and <= 4000 && !Sensitive(answer)) return answer;
             if (publicChat) return "Please open Dots for that request.";
+            if ((tool == "windows" || tool == "propose" && answer.Trim() == "/windows") &&
+                !Regex.IsMatch(question, @"(?i)\b(windows?|open|apps?|applications?|running|focus|switch|desktop|screen|foreground|active)\b"))
+                return "What would you like me to check?";
             if (!monitoring && (tool is "plan" or "propose") && answer.Length is > 0 and <= 1400 && !Sensitive(answer))
             {
                 propose(answer);
                 return "Please review the proposed change.";
             }
-            if (quotedMessage != "" && tool == "windows" && !Regex.IsMatch(question, @"(?i)\b(windows?|open|apps?|running|focus|switch)\b"))
-                return "What would you like me to check about that message?";
             if (round != 0 || tool is not ("health" or "processes" or "services" or "windows" or "app")) break;
             ct.ThrowIfCancellationRequested();
             if (tool == "app" && !Regex.IsMatch(answer, @"^[\p{L}\p{N} ._+-]{1,60}$")) return "Which application should I check?";

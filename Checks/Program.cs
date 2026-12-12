@@ -108,9 +108,14 @@ using (var a = Start())
     Send("thanks");
     Check(Send("try again").Chat.Last().Body == "What should I check again?", "ambiguous retry never runs an unrelated tool");
     using (var db = new Store(dbFile))
+    {
+        Check(Inbox.Source("email?", db, setup.Chat.Last().Id) == "Outlook" &&
+            Inbox.Source("and WhatsApp?", db, "") == "WhatsApp" && Inbox.Source("how about my emails?", db, "") == "Outlook",
+            "short inbox requests override the previous app");
         Check(Inbox.Source("check my whatsapp and emails please", db, "") == "Both" &&
             Inbox.Source("can you check my emails", db, "") == "Outlook" && Inbox.Source("is WhatsApp running?", db, "") == null &&
             Inbox.Source("what is new Outlook?", db, "") == null, "mail and app status are distinct");
+    }
     Check(a.Handle(new("monitor-server", "on", Token: paired.Secret), false).Notice == "Action unavailable.", "server monitoring is desktop only");
     Check(Send("/outlook").Approvals.Length == 0, "Outlook read runs directly");
     Check(Rejected(new("pair", code, "copy")) && Rejected(new("state")), "one-time pairing and unauthorized access");

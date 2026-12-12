@@ -9,9 +9,10 @@ static class Inbox
     public static string? Source(string text, Store db, string parent)
     {
         if (text == "/whatsapp") return "WhatsApp";
-        if (text.StartsWith('/') || Regex.IsMatch(text, @"(?i)\b(send|write|draft|delete|reply|forward|schedule|remind|watch|monitor|every|running|install|launch|status|how|discord|gmail|settings|version|updates?|file|folder|don't|do not)\b"))
+        if (text.StartsWith('/') || Regex.IsMatch(text, @"(?i)\b(send|write|draft|delete|reply|forward|schedule|remind|watch|monitor|every|running|install|launch|status|how(?! about)|discord|gmail|settings|version|updates?|file|folder|don't|do not)\b"))
             return null;
-        if (Regex.IsMatch(text, @"(?i)\b(check|read|show|fetch|get)\s+(?:(?:me|my|the|for|any|new|latest|last|recent|unread)\s+)*(?:whats\s*app|outlook|e-?mails?|mail|inbox|messages?)\b(?!\.\w)|\b(any|new|latest|last|recent|unread)\s+(?:(?:whats\s*app|outlook)\s+)?(?:messages?|e-?mails?|mail|previews?)\b"))
+        if (Regex.IsMatch(text, @"(?i)^(?:(?:and|what about|how about|any|my)\s+)*(?:e-?mails?|outlook|mail|inbox|whats\s*app)(?:\s+(?:and|&)\s+(?:e-?mails?|outlook|mail|inbox|whats\s*app))?(?:\s+please)?[?!. ]*$") ||
+            Regex.IsMatch(text, @"(?i)\b(check|read|show|fetch|get)\s+(?:(?:me|my|the|for|any|new|latest|last|recent|unread)\s+)*(?:whats\s*app|outlook|e-?mails?|mail|inbox|messages?)\b(?!\.\w)|\b(any|new|latest|last|recent|unread)\s+(?:(?:whats\s*app|outlook)\s+)?(?:messages?|e-?mails?|mail|previews?)\b"))
         {
             bool whatsapp = Regex.IsMatch(text, @"(?i)\bwhats\s*app\b");
             bool mail = Regex.IsMatch(text, @"(?i)\b(outlook|e-?mails?|mail|inbox)\b");
