@@ -1,6 +1,6 @@
-# Dots 0.5.6
+# Dots 0.5.7
 
-Discord monitoring distinguishes Windows application failures from routine event scans. The Android app remains at 0.5.1.
+Windows can start Dots in the tray at sign-in and recover the backend after a crash. The Android app remains at 0.5.1.
 
 ## Start
 
@@ -9,6 +9,10 @@ On the desktop, extract the full ZIP to a writable private folder and run **Star
 Use ordinary messages like “How is my PC running?”, “Keep an eye on my homelab and tell me if something goes down” or “Remind me in 15 minutes to check the oven.” Click the avatar for Activity and the calendar for Scheduled. Review pending actions before approval. Requests expire after five minutes. Pause suspends the agent. Stop cancels pending work and persists until resumed locally. Close hides the Windows client in the tray. Exit client leaves the windowless host running. Click the tray icon to reopen. Right-click a message or hold it on Android to reply, copy or react. Sent means the client wrote the request. Received means the host saved it. Read means processing began. Responded means the job completed. The avatar moves while working and rests when paused. Try “Is Codex running?” or “Open Notepad”. Launches require approval.
 
 After you approve a standalone chat request about running processes, homelab services or Wikipedia research, the local AWAC model can summarize the result above the original evidence. If the model is unavailable, the evidence still appears. The PC health summary uses the same limits as the background pause rule.
+
+## Windows startup
+
+Run `.\Install-Startup.ps1` in the extracted release, or `.\Install-Startup.ps1 -AppDirectory .\dist\Dots-0.5.7` from the checkout. Run it again after moving or upgrading. Task Scheduler starts the two executables directly at sign-in under your account. Dots Backend restarts an exited host on the next one-minute check. Dots Client opens in the tray and respects Exit client. Disable either task in Task Scheduler to stop its automatic startup. Pausing or stopping work in Dots still takes priority.
 
 ## Plans and observation
 

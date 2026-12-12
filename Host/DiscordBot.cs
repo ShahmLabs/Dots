@@ -35,6 +35,26 @@ static class DiscordBot
 
     public static async Task Listen(Agent agent, string[] config, CancellationToken ct, bool monitor)
     {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await Connect(agent, config, ct, monitor);
+                return;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or System.Net.Sockets.SocketException
+                or System.Net.WebSockets.WebSocketException or TimeoutException or OperationCanceledException)
+            {
+                agent.ReportDiscord(ct, "Connection failed · retrying in 30s");
+                await Task.Delay(TimeSpan.FromSeconds(30), ct);
+            }
+            catch (Exception) { agent.ReportDiscord(ct, "Check bot setup"); return; }
+        }
+    }
+
+    static async Task Connect(Agent agent, string[] config, CancellationToken ct, bool monitor)
+    {
         if (!ulong.TryParse(config[0], out var channel) || !ulong.TryParse(config[2], out var guildId) ||
            !ulong.TryParse(config[3], out var owner)) { agent.ReportDiscord(ct, "Check bot setup"); return; }
         while (!agent.Allowed) await Task.Delay(5000, ct);
@@ -144,17 +164,12 @@ static class DiscordBot
             }, ct);
             return Task.CompletedTask;
         }
-        try
-        {
-            ct.ThrowIfCancellationRequested();
-            var bytes = ProtectedData.Unprotect(Convert.FromBase64String(config[1]), null, DataProtectionScope.CurrentUser);
-            try { await client.LoginAsync(TokenType.Bot, Encoding.UTF8.GetString(bytes)); }
-            finally { CryptographicOperations.ZeroMemory(bytes); }
-            ct.ThrowIfCancellationRequested();
-            await client.StartAsync();
-            await Task.Delay(Timeout.Infinite, ct);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        catch (Exception) { agent.ReportDiscord(ct, "Check bot setup"); }
+        ct.ThrowIfCancellationRequested();
+        var bytes = ProtectedData.Unprotect(Convert.FromBase64String(config[1]), null, DataProtectionScope.CurrentUser);
+        try { await client.LoginAsync(TokenType.Bot, Encoding.UTF8.GetString(bytes)); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+        ct.ThrowIfCancellationRequested();
+        await client.StartAsync();
+        await Task.Delay(Timeout.Infinite, ct);
     }
 }
