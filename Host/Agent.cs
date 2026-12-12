@@ -374,7 +374,7 @@ sealed partial class Agent : IDisposable
     const string Help = """
         /read path   /mkdir path   /delete path
         /discord alerts   /discord channels   /discord search words   /discord read #channel
-        /outlook   /health   /processes   /inspect PID   /services   /windows   /focus PID
+        /outlook   /whatsapp   /health   /processes   /inspect PID   /services   /windows   /focus PID
         /remember text   /note name text   /undo operation-id
         /skill name /health   /run name   /in minutes /health
         /every minutes /health   /in minutes reminder text
@@ -383,14 +383,16 @@ sealed partial class Agent : IDisposable
     string Send(string text, string parent = "", bool approved = false)
     {
         if (text == "" || Tools.Sensitive(text)) return "Empty or sensitive text refused. Keep secrets out of chat.";
-        if (!approved && Tools.Thanks(text) is string reply)
+        var source = approved ? null : Inbox.Source(text, db, parent);
+        if (source == "Outlook") return Queue(text, Now, parent, "read-Outlook");
+        if (!approved && (source == "WhatsApp" ? Inbox.Latest(db, source) : Tools.Thanks(text)) is string reply)
         {
             db.Atomic(() =>
             {
-                var id = db.Add("task", "Investigating", text);
+                var id = db.Add("task", "Investigating", text, digest: source == null ? "" : "read-WhatsApp");
                 db.RecordMessage(id, text, parent);
                 db.Move(db.Find(id)!, "Completed");
-                db.Add("chat", name, reply, digest: "answer");
+                db.Add("chat", name, reply, digest: source == null ? "answer" : "inbox");
             });
             return "";
         }
@@ -463,14 +465,14 @@ sealed partial class Agent : IDisposable
         if (!approved && parent == "" && text.Length < 100 && StyleRequest(text) is string preference) return preference;
         return Queue(text, Now, parent);
     }
-    string Queue(string text, long due, string parent = "")
+    string Queue(string text, long due, string parent = "", string digest = "")
     {
         var pending = db.Rows("kind='task' and status in ('Queued','Investigating','Paused')");
         if (pending.Length >= 16) return "Queue full.";
         if (pending.Any(x => x.Body == text && Math.Abs(x.Due - due) < 60)) return "Already queued.";
         db.Atomic(() =>
         {
-            var id = db.Add("task", "Queued", text, due);
+            var id = db.Add("task", "Queued", text, due, digest);
             if (due <= Now) db.RecordMessage(id, text, parent);
         });
         return due > Now ? "Scheduled." : "";
@@ -578,6 +580,13 @@ sealed partial class Agent : IDisposable
         string answer, status = "Completed", suggestion = "";
         bool discordRead = DiscordReads.Command(job.Body) != null || job.Status == "Approved" &&
             Change.Parse(job) is { Kind: "Discord" } actionRead && DiscordReads.Command("/discord " + actionRead.Content) != null;
+        bool outlook = job.Digest == "read-Outlook" || job.Status == "Approved" && Change.Parse(job) is { Kind: "Check", Content: "/outlook" };
+        async Task<string> ReadMail()
+        {
+            var result = await Inbox.Outlook(ct);
+            if (result != null) return result;
+            lock (sync) return "I couldn’t reach classic Outlook. " + Inbox.Latest(db, "Outlook");
+        }
         bool review = job.Digest == "review";
         bool watch = job.Body.StartsWith("Watch · ") && job.Digest.Length == 16;
         void Selected(string selected) { lock (sync) model = selected; }
@@ -587,11 +596,11 @@ sealed partial class Agent : IDisposable
             ct.ThrowIfCancellationRequested();
             answer = job.Body switch
             {
+                _ when outlook => await ReadMail(),
                 _ when job.Status == "Approved" => Change.Parse(job) switch
                 {
                     { Kind: "Check" } check => check.Content switch
                     {
-                        "/outlook" => await Inbox.Outlook(ct),
                         "/health" => Tools.Health(snapshot, cfg),
                         "/processes" => Tools.Processes(),
                         "/windows" => Tools.Windows(),
@@ -619,11 +628,10 @@ sealed partial class Agent : IDisposable
                 discordRead = true;
                 answer = await ReadDiscord(discordQuery, ct);
             }
-            if (answer.StartsWith("Open classic Outlook on this desktop")) status = "Unavailable";
             if (job.Status == "Approved" && (ct.IsCancellationRequested || string.IsNullOrWhiteSpace(answer) ||
                 answer.StartsWith("I couldn't find a Wikipedia article") || answer == "Invalid application name.")) status = "Failed";
             if (answer.StartsWith("AWAC unavailable") || answer.StartsWith("Inference is off")) status = "Unavailable";
-            if (question != null && status == "Completed" && !ct.IsCancellationRequested)
+            if (!outlook && question != null && status == "Completed" && !ct.IsCancellationRequested)
             {
                 var summary = await Tools.Explain(question, answer, style, Selected, Progress, ct);
                 if (summary != "") answer = summary + "\n\n" + answer;
@@ -672,7 +680,7 @@ sealed partial class Agent : IDisposable
                     }
                     db.Move(job, status);
                     if (answer != "") db.Add("chat", name, answer, digest:
-                        discordRead ? "discord" : job.Status == "Approved" && Change.Parse(job).Content == "/outlook" ? "inbox" :
+                        discordRead ? "discord" : outlook ? "inbox" :
                         suggestion != "" && (answer.StartsWith("Review") || answer.StartsWith("**Here’s my plan")) ? "review" : review || watch ? "alert" :
                         job.Body.StartsWith("Reminder · ") ? "reminder" :
                         status == "Completed" && job.Status != "Approved" && suggestion == "" ? "answer" : "",

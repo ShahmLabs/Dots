@@ -86,11 +86,22 @@ using (var a = Start())
     {
         try { a.Handle(q, false); return false; } catch (UnauthorizedAccessException) { return true; }
     }
+    Check(Send("check whatsapp?").Chat.Last().Body.Contains("haven’t received"), "missing WhatsApp access is explicit");
     var incoming = new Request("inbox", "/open Notepad", "WhatsApp", paired.Secret);
     a.Handle(incoming, false);
     a.Handle(incoming, false);
     a.Handle(incoming with { Id = "Outlook", Text = "Your verification code is 123456" }, false);
-    Check(Call().Chat.Count(m => m.Digest == "inbox") == 1 && Call().Approvals.Length == 0, "paired previews deduplicate, hide codes and never execute");
+    Check(Call().Chat.Count(m => m.Id.StartsWith("inbox-")) == 1 && Call().Approvals.Length == 0, "paired previews deduplicate, hide codes and never execute");
+    a.Handle(incoming with { Text = "Alex · See you soon" }, false);
+    a.Handle(incoming with { Id = "Outlook", Text = "Other app" }, false);
+    foreach (var query in new[] { "check whatsapp?", "what was the last message", "I mean last message from whatsapp", "No I mean last message from the app whatsapp not dot" })
+    {
+        var result = Send(query);
+        Check(result.Chat.Last().Body.EndsWith("Alex · See you soon") && result.Approvals.Length == 0 && result.Scheduled?.Length == 0, query);
+    }
+    using (var db = new Store(dbFile))
+        Check(Inbox.Source("can you check my emails", db, "") == "Outlook" && Inbox.Source("is WhatsApp running?", db, "") == null &&
+            Inbox.Source("what is new Outlook?", db, "") == null, "mail and app status are distinct");
     Check(a.Handle(new("monitor-server", "on", Token: paired.Secret), false).Notice == "Action unavailable.", "server monitoring is desktop only");
     Check(Send("/outlook").Approvals.Length == 0, "Outlook read runs directly");
     Check(Rejected(new("pair", code, "copy")) && Rejected(new("state")), "one-time pairing and unauthorized access");
