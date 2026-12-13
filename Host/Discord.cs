@@ -78,6 +78,13 @@ static class DiscordChannel
         };
     }
 
+    internal static bool IsPost(string command) =>
+        command.StartsWith("/discord send ") || command.StartsWith("/discord reply ") || command.StartsWith("/discord poll ");
+
+    internal static bool RequestedPost(string question, string command) =>
+        IsPost(command) && Regex.IsMatch(question, @"(?i)^(?:(?:can|could|would) you )?(?:please )?(?:send|post|publish|reply|share|announce|(?:create|start|make) (?:a )?poll)\b") &&
+        Regex.IsMatch(question, @"(?i)\bdiscord\b|#agent\b");
+
     public static Change? Preview(string root, string text)
     {
         string path = Path.Combine(root, "discord.key");

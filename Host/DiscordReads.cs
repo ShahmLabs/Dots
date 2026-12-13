@@ -641,10 +641,12 @@ static class DiscordReads
         • Paste a message link or ask for context around it.
         • Reply with next page, context for result 2, reactions or replies.
 
-        **Changes in #agent · approve in Dots**
+        **Post directly in #agent**
         • !dots reply <message link> <text> or !dots send <text>
-        • !dots react <id> <emoji> or unreact
         • !dots poll Question|Yes|No
+
+        **Review other changes in Dots**
+        • !dots react <id> <emoji> or unreact
         • For my posts use !dots edit <id> <text>, delete, pin, unpin or endpoll.
 
         Use /dots for a private one-time question or status. Public answers stay in #agent. History checks cover up to 50 messages per readable channel or active thread.

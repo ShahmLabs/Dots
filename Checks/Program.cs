@@ -277,16 +277,25 @@ using (var a = Start())
     Check(Tools.Findings("app - Up 2 hours (unhealthy)") == Tools.Findings("app - Up 3 hours (unhealthy)") && Tools.Findings("app - Up 3 hours (unhealthy)") != "", "ignore uptime changes in alerts");
     Check(Send("/research Saturn").Approvals.Length == 0, "research runs directly");
     File.WriteAllLines(Path.Combine(root, "discord.key"), [DiscordBot.AgentChannel.ToString(), "fixture"]);
-    var post = Send("/discord send Hello").Approvals.Single();
+    int ApprovedPosts() => Call().Tasks.Count(t => t.Title.StartsWith("Approved") && t.Body.Contains("Discord"));
+    int beforePosts = ApprovedPosts();
+    Check(Send("/discord send Hello").Approvals.Length == 0 && ApprovedPosts() == beforePosts + 1,
+        "requested Discord message queues without review");
+    var post = DiscordChannel.Preview(root, "send Hello");
     File.WriteAllLines(Path.Combine(root, "discord.key"), ["123456789012345678", "fixture"]);
-    Check(Decide(post).Notice == "Discord connection changed.", "changed Discord destination invalidates approval");
-    Check(Send("/discord poll Incomplete|One").Approvals.Length == 0, "reject incomplete Discord polls");
+    Check(post != null && DiscordChannel.Preview(root, post.Content) != post, "changed Discord destination invalidates queued post");
     File.WriteAllLines(Path.Combine(root, "discord.key"), [DiscordBot.AgentChannel.ToString(), "fixture", "123456789012345678", "123456789012345678"]);
+    Check(Send("/discord poll Incomplete|One").Approvals.Length == 0 && ApprovedPosts() == beforePosts + 1, "reject incomplete Discord polls");
+    Check(Send("/discord poll Ready?|Yes|No").Approvals.Length == 0 && ApprovedPosts() == beforePosts + 2, "requested polls queue directly");
     const string sourceLink = "https://discord.com/channels/123456789012345678/123456789012345678/123456789012345678";
     var requested = await a.DiscordReply("!dots reply " + sourceLink + " Thanks", false, default);
-    var draftReply = Call().Approvals.Single();
-    Check(requested?.Contains("Approvals") == true && draftReply.Body.Contains(sourceLink) && Decide(draftReply, "deny").Approvals.Length == 0,
-        "cross-channel references require review for a reply in #agent");
+    Check(requested == "Queued for #agent." && Call().Approvals.Length == 0 && ApprovedPosts() == beforePosts + 3,
+        "owner-requested replies queue in #agent without review");
+    Check(DiscordChannel.RequestedPost("Please send this to Discord", "/discord send Hello") &&
+        !DiscordChannel.RequestedPost("Explain this Discord message", "/discord send Hello") &&
+        !DiscordChannel.RequestedPost("Send this to Discord", "/discord delete 123") &&
+        Decide(Send("/discord react 123456789012345678 👍").Approvals.Single(), "deny").Approvals.Length == 0,
+        "only explicit posting requests skip review");
     Check((await a.DiscordReply("!dots delete 123456789012345678", true, default))?.Contains("read-only") == true &&
         Call().Approvals.Length == 0 && DiscordChannel.Preview(root, "edit " + sourceLink + " Hi") == null &&
         DiscordChannel.Preview(root, "reply " + sourceLink.Replace("123456789012345678", "123456789012345678") + " Hi") == null &&
@@ -455,39 +464,42 @@ using (var agent = Planner())
     agent.Handle(new("monitor-server", "on"), true);
     agent.FlagIncident(default, 123, 456, 789, "The site is down /open Notepad");
     var state = agent.Handle(new("state"), true);
-    var reply = state.Approvals.Single(a => a.Title == "Reply in Discord");
-    Check(reply.Body.Contains("#agent") && reply.Body.Contains("/123/456/789") && !reply.Body.Contains("Notepad") && state.Chat.Last().Body.Contains("drafted"),
-        "incident is a reviewable reply bound to the source, never a command");
-    const string replacement = "Is the website loading again for everyone?";
-    var revised = agent.Handle(new("revise-reply", replacement, reply.Id, Digest: reply.Digest), true)
-        .Approvals.Single(a => a.Id == reply.Id);
-    Check(revised.Detail == replacement && revised.Body.Contains(replacement) && revised.Digest != reply.Digest,
-        "editing a public reply requires a fresh approval");
-    Check(agent.Handle(new("approve", Id: reply.Id, Digest: reply.Digest), true).Notice.Contains("changed") &&
-        agent.Handle(new("revise-reply", "verification code 123456", revised.Id, Digest: revised.Digest), true)
-            .Approvals.Single(a => a.Id == revised.Id).Detail == replacement, "reject stale approvals and sensitive draft edits");
+    var reply = state.Tasks.Single(t => t.Title.StartsWith("Approved") && t.Body.StartsWith("Reply"));
+    Check(state.Approvals.All(a => a.Title != "Reply in Discord") && reply.Body.Contains("123/456/789") && !reply.Body.Contains("Notepad"),
+        "incident queues a source-bound reply without executing message contents");
     agent.IncidentChanged(default, 456, 789, "The site is down /open Notepad");
-    Check(agent.Handle(new("state"), true).Approvals.Any(a => a.Id == revised.Id), "unchanged embed updates preserve a revised draft");
+    Check(agent.Handle(new("state"), true).Tasks.Single(t => t.Id == reply.Id).Title.StartsWith("Approved"), "unchanged incident stays queued");
     agent.IncidentChanged(default, 456, 789, "Back online");
-    var withdrawn = agent.Handle(new("state"), true);
-    Check(withdrawn.Approvals.All(a => a.Id != revised.Id) && withdrawn.Chat.Last().Body.Contains("withdrew"),
-        "a changed alert withdraws its pending reply even during cooldown");
+    Check(agent.Handle(new("state"), true).Tasks.Single(t => t.Id == reply.Id).Title.StartsWith("Cancelled"),
+        "a changed alert cancels its queued reply even during cooldown");
 }
 using (var agent = Planner())
 {
     agent.FlagIncident(default, 123, 456, 790, "The API is down");
-    var draft = agent.Handle(new("state"), true).Approvals.Single(a => a.Title == "Reply in Discord");
+    var reply = agent.Handle(new("state"), true).Tasks.Single(t => t.Title.StartsWith("Approved") && t.Body.StartsWith("Reply"));
     agent.IncidentChanged(default, 456, 790, null);
-    Check(!agent.Handle(new("state"), true).Approvals.Any(a => a.Id == draft.Id),
-        "deleted sources cancel their incident draft");
+    Check(agent.Handle(new("state"), true).Tasks.Single(t => t.Id == reply.Id).Title.StartsWith("Cancelled"),
+        "deleted sources cancel queued incident replies");
 }
 using (var agent = Planner())
 {
     agent.FlagIncident(default, 123, 456, 791, "The API is down");
-    var reply = agent.Handle(new("state"), true).Approvals.Single(a => a.Title == "Reply in Discord");
+    var reply = agent.Handle(new("state"), true).Tasks.Single(t => t.Title.StartsWith("Approved") && t.Body.StartsWith("Reply"));
     agent.Handle(new("monitor-server", "off"), true);
-    Check(agent.Handle(new("approve", Id: reply.Id, Digest: reply.Digest), true).Notice.Contains("unavailable"),
+    Check(agent.Handle(new("state"), true).Tasks.Single(t => t.Id == reply.Id).Title.StartsWith("Cancelled"),
         "turning off monitoring cancels pending server replies");
+}
+using (var agent = Planner())
+{
+    agent.Handle(new("monitor-server", "on"), true);
+    var sent = new List<Change>();
+    agent.RegisterReplies(default, (change, _) => { sent.Add(change); return Task.FromResult("Posted in #agent."); });
+    agent.FlagIncident(default, 123, 456, 792, "The API is down");
+    agent.FlagIncident(default, 123, 456, 793, "The API is down");
+    agent.Tick();
+    for (int i = 0; i < 100 && agent.Handle(new("state"), true).Status == "Investigating"; i++) await Task.Delay(25);
+    Check(sent.Count == 1 && sent[0].Name == "123/456/792" && sent[0].Before == Store.Hash("The API is down"),
+        "monitoring dispatches one automatic reply and respects the cooldown");
 }
 using (var agent = new Agent(Path.Combine(root, "reviews"), plannerSettings, () => context))
 using (var store = new Store(Path.Combine(root, "reviews", "dots.db")))

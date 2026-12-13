@@ -70,9 +70,9 @@ sealed partial class Agent : IDisposable
             var target = $"{server}/{channel}/{message}";
             if (db.Find("incident-" + message) != null) return;
             string proposal = broker.Reply(target, DiscordBot.Draft(body), Hash(body));
-            if (!proposal.StartsWith("Review")) return;
+            if (!proposal.StartsWith("Review") || RunPending() != "") return;
             nextIncident = Now + 120;
-            db.Add("chat", name, $"Possible problem reported on Discord. [Open message](https://discord.com/channels/{target})\n\nI drafted a reply for review.", digest: "review", id: "incident-" + message);
+            db.Add("chat", name, $"[Possible Discord incident](https://discord.com/channels/{target}) · Reply queued for #agent.", digest: "alert", id: "incident-" + message);
         }
     }
 
@@ -97,7 +97,7 @@ sealed partial class Agent : IDisposable
                     db.Move(pending, "Cancelled");
                     var reason = body == null ? "The Discord message was deleted." :
                         $"The [Discord message](https://discord.com/channels/{reply.Name}) changed.";
-                    db.Move(alert, alert.Status, reason + " I withdrew the draft.", "chat");
+                    db.Move(alert, alert.Status, reason + " I cancelled the reply.", "chat");
                 });
             }
         }
@@ -167,7 +167,13 @@ sealed partial class Agent : IDisposable
                 lock (sync)
                 {
                     if (ct.IsCancellationRequested || Refresh() != "") return null;
-                    var notice = broker.Suggest("/discord " + command[0].ToLowerInvariant() + " " + command[1]);
+                    var request = "/discord " + command[0].ToLowerInvariant() + " " + command[1];
+                    if (DiscordChannel.IsPost(request))
+                    {
+                        var result = QuickRequest(request);
+                        return result == "" ? "Queued for #agent." : result;
+                    }
+                    var notice = broker.Suggest(request);
                     return broker.PendingId != "" ? "Review this change in Dots → Approvals. I haven’t applied it yet." : notice;
                 }
             }
@@ -543,7 +549,7 @@ sealed partial class Agent : IDisposable
                 return "Scheduled.";
             case "/outlook":
             case "/discord":
-            case "/research": return ReadOnlyStep(text) ? QuickRequest(text) : broker.Suggest(text);
+            case "/research": return ReadOnlyStep(text) || DiscordChannel.IsPost(text) ? QuickRequest(text) : broker.Suggest(text);
             case "/inspect":
                 if (!int.TryParse(arg, out int pid) || pid <= 0) return "Use /inspect PID.";
                 break;
@@ -766,7 +772,7 @@ sealed partial class Agent : IDisposable
                 {
                     if (suggestion != "" && !ct.IsCancellationRequested && status == "Completed")
                     {
-                        bool quick = !suggestion.Contains('\n') && db.Quote(job.Id) == "" && (
+                        bool quick = DiscordChannel.RequestedPost(job.Body, suggestion) || !suggestion.Contains('\n') && db.Quote(job.Id) == "" && (
                             suggestion.StartsWith("/note ") && System.Text.RegularExpressions.Regex.IsMatch(job.Body, @"(?i)\b(save|create|write|take)\b.*\bnote\b") ||
                             suggestion.StartsWith("/in ") && System.Text.RegularExpressions.Regex.IsMatch(job.Body, @"(?i)\bremind me\b") ||
                             suggestion.StartsWith("/open ") && System.Text.RegularExpressions.Regex.IsMatch(job.Body, @"(?i)^(?:please )?(?:open|launch|start) "));
