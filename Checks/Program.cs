@@ -2,10 +2,15 @@ using System.Text.Json;
 
 var root = Path.Combine(Path.GetTempPath(), "Dots-" + Guid.NewGuid());
 var cfg = new Settings { Inference = false };
-var models = Tools.Priority;
-Check(Tools.SelectModel(models.Reverse()) == models[0], "27B first");
-Check(Tools.SelectModel([models[3], models[2]]) == models[2], "9B before 4B");
-Check(Tools.SelectModel([models[3]]) == models[3] && Tools.SelectModel(["unknown"]) == null, "4B or no inference");
+static object Loaded(string name, string parameters, long size = 1) =>
+    new { name, size, residency_epoch = 42, details = new { parameter_size = parameters } };
+static string? Pick(params object[] models) => Tools.SelectModel(JsonSerializer.SerializeToElement(models));
+var small = Loaded("qwen", "4.2B", 3);
+var medium = Loaded("gemma", "12B");
+Check(Pick(small, medium) == "gemma" && Pick(medium, small, Loaded("new", "27.3B")) == "new", "largest AWAC model regardless of name or order");
+Check(Pick(Loaded("tiny", "900M"), small, Loaded("higher", "4.2B", 5)) == "higher", "parameter units and larger weights on ties");
+Check(Pick(new { name = "unloaded", details = new { parameter_size = "72B" } }, small) == "qwen" &&
+    Pick(Loaded("unknown", "?")) == null, "require AWAC residency and valid parameter count");
 var context = new Context(false, false, false, 8192, "", true, false, 5, 0);
 Check((context with { Cpu = 94, Ram = 94, Gpu = 94, Commit = 94 }).Gate(cfg) == "" &&
     new[] { context with { Cpu = 95 }, context with { Ram = 95 }, context with { Gpu = 95 }, context with { Commit = 95 } }.All(c => c.Gate(cfg) == "Resource pressure"), "95% resource boundary");

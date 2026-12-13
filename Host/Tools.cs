@@ -205,21 +205,39 @@ static class Tools
         });
     }
 
-    public static readonly string[] Priority = [
-        "DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs",
-        "huihui_ai/Qwen3.8-abliterated:latest",
-        "defiant-fable:9b-q5_k_m",
-        "qwen3.5:4b-q4_K_M"
-    ];
-    public static string? SelectModel(IEnumerable<string> names) => Priority.FirstOrDefault(names.Contains);
+    internal static string? SelectModel(JsonElement models)
+    {
+        string? selected = null;
+        double largest = 0;
+        long largestBytes = 0;
+        foreach (var model in models.EnumerateArray())
+        {
+            if (!model.TryGetProperty("residency_epoch", out var epoch) || epoch.ValueKind != JsonValueKind.Number || !epoch.TryGetInt64(out _) ||
+                !model.TryGetProperty("name", out var id) || id.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(id.GetString()) ||
+                !model.TryGetProperty("details", out var details) || details.ValueKind != JsonValueKind.Object ||
+                !details.TryGetProperty("parameter_size", out var size)) continue;
+
+            var match = Regex.Match(size.ToString(), @"(?i)^(\d+(?:\.\d+)?)\s*([MBT]?)$");
+            if (!match.Success) continue;
+            double parameters = double.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) *
+                (match.Groups[2].Value.ToUpperInvariant() switch { "M" => 1e6, "B" => 1e9, "T" => 1e12, _ => 1 });
+            long bytes = model.TryGetProperty("size", out var weight) && weight.ValueKind == JsonValueKind.Number ? weight.GetInt64() : 0;
+            if (parameters > largest || parameters == largest && bytes > largestBytes)
+            {
+                selected = id.GetString();
+                largest = parameters;
+                largestBytes = bytes;
+            }
+        }
+        return selected;
+    }
+
     static async Task<string?> Resident(CancellationToken ct)
     {
         using var res = await local.GetAsync("https://ollama.lab.home.arpa/api/ps", ct);
         res.EnsureSuccessStatusCode();
         var ps = await res.Content.ReadFromJsonAsync<JsonElement>(ct);
-        return SelectModel(ps.GetProperty("models").EnumerateArray()
-            .Where(m => m.TryGetProperty("residency_epoch", out var epoch) && epoch.TryGetInt64(out _))
-            .Select(m => m.GetProperty("name").GetString()!).ToArray());
+        return SelectModel(ps.GetProperty("models"));
     }
 
     public static string Partial(string raw)
@@ -501,6 +519,7 @@ static class Tools
                     Never expose secrets, internal commands or tool syntax. Follow the user's requested format over style preferences.
                     A running process does not prove progress. A running container or HTTP redirect does not prove health.
                     Check that evidence covers every part. Missing evidence cannot prove absence. State what is unverified.
+                    For a request for only a value, output the value and requested unit alone with no label or sentence.
                     Preserve exact identifiers, numbers and units. Do not dump unrelated data or invent missing facts.
                     If monitoring is true and there is no new matching finding, answer exactly QUIET.
                     Return JSON {"tool":"none","answer":"..."}.
