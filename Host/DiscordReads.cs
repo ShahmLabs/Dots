@@ -212,7 +212,8 @@ static class DiscordReads
                     if (!DateTime.TryParseExact(parts[2], "'before:'yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
                         System.Globalization.DateTimeStyles.AssumeLocal, out var date) || date.Year < 2015)
                         return "Use a date like before:2026-01-01.";
-                    before = date;
+                    before = date.ToUniversalTime();
+                    if (before <= parents[0].CreatedAt) return List("Archived threads", []);
                 }
                 var archived = await parent.GetPublicArchivedThreadsAsync(100, before, opts);
                 IEnumerable<IThreadChannel> threads = archived;
