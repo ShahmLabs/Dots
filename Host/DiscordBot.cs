@@ -287,6 +287,14 @@ static class DiscordBot
             if (question == "" && (message.Attachments.Count > 0 || message.Embeds.Count > 0 ||
                 message is IUserMessage { ForwardedMessages.Count: > 0 }))
                 question = $"https://discord.com/channels/{guildId}/{room.Id}/{message.Id}";
+            bool clarify = false;
+            if (!action && reference != null)
+            {
+                var resolved = DiscordReads.FollowUp(question, $"https://discord.com/channels/{guildId}/{room.Id}/{reference.Id}",
+                    replying ? reference.Content : null);
+                clarify = resolved == null;
+                question = resolved ?? question;
+            }
             if (!action && reference != null && !replying && Regex.IsMatch(question, @"(?i)\b(this|that|summari[sz]e|explain|check|read)\b") &&
                 !question.Contains("<#") && !question.Contains("discord.com/channels/"))
                 question += $" https://discord.com/channels/{guildId}/{room.Id}/{reference.Id}";
@@ -297,9 +305,9 @@ static class DiscordBot
                         question = DiscordSearch.TurnPage(previous, question)!;
             }
             string request = question;
-            if (!action && replying && !DiscordSearch.PageRequest(request) && question.Length is > 0 and < 900)
+            if (!action && replying && !DiscordSearch.PageRequest(request) && question.Length is > 0 and < 900 && DiscordReads.Command(request, true) == null)
                 question += "\n\nMy reply refers to your message: " + reference!.Content[..Math.Min(240, reference.Content.Length)];
-            _ = Dispatch(question, false, async answer =>
+            _ = Dispatch(clarify ? null : question, false, async answer =>
             {
                 var sent = await Post(room.Id, message.Id, answer, ct);
                 if (!answer.Contains("indexed results checked.") || DiscordReads.Command(request, true) == null) return;
@@ -328,11 +336,12 @@ static class DiscordBot
             string text = command.Data.Options.FirstOrDefault(o => o.Name == "message")?.Value as string ?? "";
             _ = Dispatch(Contextualize(text, command.Channel.Id), true, answer => command.ModifyOriginalResponseAsync(m => { m.Content = answer; m.AllowedMentions = AllowedMentions.None; }));
         };
-        async Task Dispatch(string question, bool direct, Func<string, Task> reply)
+        async Task Dispatch(string? question, bool direct, Func<string, Task> reply)
         {
             try
             {
-                string? answer = await agent.DiscordReply(question, direct, ct);
+                string? answer = question == null ? "Which result? Try `context for result 2` or paste the message link." :
+                    await agent.DiscordReply(question, direct, ct);
                 if (ct.IsCancellationRequested) return;
                 if (answer == null || !agent.Allowed)
                 {

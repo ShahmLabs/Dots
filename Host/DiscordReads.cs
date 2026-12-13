@@ -10,6 +10,31 @@ static class DiscordReads
     internal static bool IsWrite(string verb) => verb.ToLowerInvariant() is
         "send" or "react" or "unreact" or "poll" or "reply" or "edit" or "delete" or "pin" or "unpin" or "endpoll";
 
+    internal static string? FollowUp(string question, string messageUrl, string? botAnswer)
+    {
+        var match = Regex.Match(question, @"(?i)^(?:can you |please )?(?:(?:show|check|read|explain|give)(?: me)? )?(?:any |the )?" +
+            @"(context|replies|reactions|poll results|details|more details|what happened)(?: (?:on|for|around|to|about))?" +
+            @"(?: (?:this|that|it|the))?(?: (?:result|message|alert|one))?(?: ([0-9]{1,3}|first|second|third|last)(?: one| result| message| alert)?)?[?.! ]*$");
+        if (!match.Success) return question;
+        var urls = botAnswer == null ? [] : Regex.Matches(botAnswer, @"(?m)^Refrence: (" + Link + @")\r?$")
+            .Where(m => m.Groups[4].Success).Select(m => m.Groups[1].Value).ToArray();
+        // A leading link points to the owner's question in another channel.
+        if (urls.Length > 1 && botAnswer!.StartsWith("Refrence: ")) urls = urls[1..];
+        if (urls.Length == 0) urls = [messageUrl];
+        int position = match.Groups[2].Value.ToLowerInvariant() switch
+        {
+            "" => urls.Length == 1 ? 1 : 0,
+            "first" => 1, "second" => 2, "third" => 3, "last" => urls.Length,
+            var number => int.Parse(number)
+        };
+        if (position < 1 || position > urls.Length) return null;
+        string action = match.Groups[1].Value.ToLowerInvariant() switch
+        {
+            "reactions" => "reactions", "replies" => "replies", "poll results" => "polls", _ => "context"
+        };
+        return action + " " + urls[position - 1];
+    }
+
     public static string? Command(string text, bool inDiscord = false)
     {
         const string preview = "/discord preview ";
@@ -399,6 +424,13 @@ static class DiscordReads
             if (count == 0) return "I couldn’t read Discord history this time. Please check my connection and channel permissions.";
             scope = scoped && selected.Length == 1 ? "" : $" Checked {count}/{selected.Length} channels and threads.";
         }
+        if (hits.Count == 0 && linked && !indexed)
+            return action switch
+            {
+                "reactions" => "I couldn’t find visible reactions on that message.",
+                "polls" => "I couldn’t find a visible poll on that message.",
+                _ => "I couldn’t verify the original message. It may have been removed or hidden."
+            };
         if (hits.Count == 0) return (action == "alerts" ? "I didn’t find any recent alert reports." : "I didn’t find any matching messages I could show.") + scope;
         var recent = hits.OrderByDescending(x => x.time).ToArray();
         string headline = action == "summary" ? Summary(hits.Count, hits.Count(x => x.incident), hits.Count(x => x.recovery), hits.Sum(x => x.files), hits.Count(x => x.poll)) :
@@ -425,13 +457,21 @@ static class DiscordReads
                 if (summary != "") headline = summary + "\n" + headline;
             }
         }
-        if (action == "context") shown = recent.OrderBy(x => x.time);
+        if (action == "context")
+        {
+            if (!recent.Any(x => x.url.EndsWith("/" + messageId, StringComparison.Ordinal)))
+                return "I couldn’t verify the original message. It may have been removed or hidden.";
+            shown = recent.OrderBy(x => x.time);
+        }
         string result = headline + scope;
+        int number = 0;
         foreach (var x in shown)
         {
             int repeats = linksOnly && action == "summary" ? recent.Count(y => y.excerpt == x.excerpt) : 1;
             string label = repeats > 1 ? $"{repeats} reports · latest " : "";
-            string row = $"\n\n{x.excerpt}\n{label}{x.time.LocalDateTime:MMM d, HH:mm}\nRefrence: {x.url}";
+            var prefix = linksOnly ? $"**{++number}.** " : "";
+            if (action == "context" && x.url.EndsWith("/" + messageId, StringComparison.Ordinal)) prefix += "**Original** · ";
+            string row = $"\n\n{prefix}{x.excerpt}\n{label}{x.time.LocalDateTime:MMM d, HH:mm}\nRefrence: {x.url}";
             if (result.Length + row.Length > 1850) break;
             result += row;
         }
@@ -475,7 +515,7 @@ static class DiscordReads
         • server, coverage, roles, events, emojis, stickers
         • channels page:2, archived threads #channel before:2026-01-01
         • Paste a message link or ask for context around it.
-        • Reply to a public search with next page or previous page.
+        • Reply with next page, context for result 2, reactions or replies.
 
         **Changes in #agent · approve in Dots**
         • !dots reply <message link> <text> or !dots send <text>

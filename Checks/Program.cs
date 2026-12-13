@@ -330,6 +330,16 @@ using (var agent = Planner())
         DiscordReads.Command("/discord preview send hello") == null && DiscordReads.Command("/discord coverage") == "coverage",
         "private previews use public formatting and accept reads only");
     const string messageUrl = "https://discord.com/channels/123456789012345678/123456789012345678/123456789012345678";
+    var secondUrl = messageUrl[..^1] + "9";
+    var report = $"Refrence: {messageUrl[..^1]}0\nResults\nRefrence: {messageUrl}\nRefrence: {secondUrl}";
+    Check(DiscordReads.FollowUp("reactions?", messageUrl, null) == "reactions " + messageUrl &&
+        DiscordReads.FollowUp("context?", messageUrl, report) == null &&
+        DiscordReads.FollowUp("replies to the second one", messageUrl, report) == "replies " + secondUrl &&
+        DiscordReads.FollowUp("context for result 3", messageUrl, report) == null &&
+        DiscordReads.FollowUp("reactions #ops", messageUrl, report) == "reactions #ops" &&
+        await agent.DiscordReply(DiscordReads.FollowUp("context for result 2", messageUrl, report)!, false, default) ==
+            "context 123456789012345678/123456789012345678/123456789012345678|True",
+        "reply follow-ups select the actual result, skip the source question and never guess between links");
     Check(DiscordReads.Command("reactions on " + messageUrl, true) == "reactions 123456789012345678/123456789012345678/123456789012345678" &&
         DiscordReads.Command("context around " + messageUrl, true) == "context 123456789012345678/123456789012345678/123456789012345678" &&
         DiscordReads.Command("replies to " + messageUrl + " page:2", true) == "replies 123456789012345678/123456789012345678/123456789012345678 page:2",
