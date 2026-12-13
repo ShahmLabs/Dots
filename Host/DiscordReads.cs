@@ -43,13 +43,24 @@ static class DiscordReads
         }
         text = Regex.Replace(text, Room, "").Trim();
         if (Regex.IsMatch(text, @"(?i)\b(send|post|delete|edit|react|create|pin|unpin|schedule|monitor|watch|remind|save|ban|kick|rename|move|remove|mute|lock|archive)\b")) return null;
-        if (!link.Groups[3].Success && Regex.IsMatch(text, @"(?i)\barchived (?:threads|(?:forum )?posts)\b")) return "archived" + scope;
-        if (targeted && !link.Groups[3].Success && Regex.IsMatch(Regex.Replace(text, Link, "").Trim(),
+        var listPage = Regex.Match(text, @"(?i)(?<!\S)page:\S+");
+        var listText = listPage.Success ? text.Remove(listPage.Index, listPage.Length).Trim() : text;
+        string Paged(string command) => listPage.Success ? command + " " + listPage.Value.ToLowerInvariant() : command;
+        if (!link.Groups[3].Success && Regex.IsMatch(text, @"(?i)\barchived (?:threads|(?:forum )?posts)\b"))
+        {
+            var before = Regex.Match(text, @"(?i)(?<!\S)before:\S+");
+            return Paged("archived" + scope + (before.Success ? " " + before.Value.ToLowerInvariant() : ""));
+        }
+        if (targeted && !link.Groups[3].Success && Regex.IsMatch(Regex.Replace(listText, Link, "").Trim(),
             @"(?i)^(?:(?:can you |please )?(?:list|show|check)(?: me)? )?(?:active )?(?:threads|forum posts)(?: in| for)?[?.! ]*$"))
-            return "threads" + scope;
+            return Paged("threads" + scope);
         if (!targeted && Regex.IsMatch(text, @"(?i)^(?:(?:check|verify) )?(?:discord )?(?:coverage|channel access|server access)[?.! ]*$")) return "coverage";
-        var simple = Regex.Match(text, @"(?i)^(?:(?:can you |please )?(?:list|show|check|what are)(?: me)? )?(?:(?:the|my|our|discord|server|all|active|upcoming) )*(channels|threads|roles|emojis?|stickers|events|forums|voice|permissions|server|help)[?!. ]*$");
-        if (simple.Success && !targeted) return simple.Groups[1].Value.ToLowerInvariant();
+        var simple = Regex.Match(listText, @"(?i)^(?:(?:can you |please )?(?:list|show|check|what are)(?: me)? )?(?:(?:the|my|our|discord|server|all|active|upcoming) )*(channels|threads|roles|emojis?|stickers|events|forums|voice|permissions|server|help)[?!. ]*$");
+        if (simple.Success && !targeted)
+        {
+            string action = simple.Groups[1].Value.ToLowerInvariant();
+            return action is "help" or "permissions" or "server" ? action : Paged(action);
+        }
         if (inDiscord && Regex.IsMatch(text, @"(?i)\b(what can you do|what (?:tools|commands|features) (?:do you have|are available)|your capabilities)\b")) return "help";
         var summary = Regex.IsMatch(text, @"(?i)\b(summari[sz]e|summary|recap|catch me up|what happened|what did i miss|tldr)\b");
         var filter = Regex.Match(text, @"(?i)\b(pins|pinned|files|attachments|links|polls|reactions|images|photos|videos|audio|voice messages|forwards|forwarded|embeds|sticker messages)\b").Value.ToLowerInvariant();
@@ -129,17 +140,35 @@ static class DiscordReads
             return permissions.ReadMessageHistory && (r is not SocketVoiceChannel || permissions.Connect);
         }).ToArray();
 
+    internal static string ListPage(string label, IEnumerable<string> rows, int page, bool linksOnly)
+    {
+        var entries = rows.Where(s => !Sensitive(s)).ToArray();
+        var heading = $"**{label} · {entries.Length}**";
+        if (linksOnly) return heading + "\nUse /dots for the private list.";
+        const int size = 6;
+        int pages = Math.Max(1, (entries.Length + size - 1) / size);
+        if (page > pages) return heading + $"\nOnly {pages} page(s) available.";
+        var items = entries.Skip((page - 1) * size).Take(size);
+        return heading + string.Concat(items.Select(s => "\n• " + s)) +
+            (pages > 1 ? $"\nPage {page}/{pages}" : "") + (page < pages ? $" · Add `page:{page + 1}` for more." : "");
+    }
+
     public static async Task<string> Read(DiscordSocketClient client, SocketGuild guild, ulong self, ulong owner, string command, CancellationToken ct, bool linksOnly)
     {
-        var parts = command.Split(' ', 3);
-        var action = parts[0];
-        var rooms = Readable(guild);
-        string List(string label, IEnumerable<string> rows)
+        var action = command.Split(' ', 2)[0];
+        int listPage = 1;
+        if (action is "roles" or "emoji" or "emojis" or "stickers" or "forums" or "voice" or "events" or "threads" or "channels" or "archived")
         {
-            var entries = rows.Where(s => !Sensitive(s)).ToArray();
-            return $"**{label} · {entries.Length}**" + (linksOnly ? "\nUse /dots for the private list." :
-                string.Concat(entries.Take(30).Select(s => "\n• " + s)) + (entries.Length > 30 ? "\nShowing the first 30." : ""));
+            var marker = command.LastIndexOf(" page:", StringComparison.Ordinal);
+            if (marker >= 0)
+            {
+                if (!int.TryParse(command[(marker + 6)..], out listPage) || listPage < 1) return "Use a positive page number, like page:2.";
+                command = command[..marker];
+            }
         }
+        var parts = command.Split(' ', 3);
+        var rooms = Readable(guild);
+        string List(string label, IEnumerable<string> rows) => ListPage(label, rows, listPage, linksOnly);
         switch (action)
         {
             case "server": return $"**Server overview**\n{guild.MemberCount} members · {rooms.Length} readable channels and threads · {guild.Roles.Count} roles · {guild.PremiumSubscriptionCount} boosts";
@@ -177,11 +206,26 @@ static class DiscordReads
                     return List("Active threads", rooms.OfType<SocketThreadChannel>().Where(t => t.ParentChannel?.Id == parents[0].Id)
                         .Select(t => $"[{t.Name}](https://discord.com/channels/{guild.Id}/{t.Id})"));
                 }
-                var archived = await parent.GetPublicArchivedThreadsAsync(30, null, opts);
+                DateTimeOffset? before = null;
+                if (parts.Length == 3)
+                {
+                    if (!DateTime.TryParseExact(parts[2], "'before:'yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.AssumeLocal, out var date) || date.Year < 2015)
+                        return "Use a date like before:2026-01-01.";
+                    before = date;
+                }
+                var archived = await parent.GetPublicArchivedThreadsAsync(100, before, opts);
                 IEnumerable<IThreadChannel> threads = archived;
+                bool capped = archived.Count == 100;
                 if (parents[0] is SocketTextChannel)
-                    threads = threads.Concat(await parent.GetJoinedPrivateArchivedThreadsAsync(30, null, opts));
-                return List("Recent archived threads", threads.Select(t => $"[{t.Name}](https://discord.com/channels/{guild.Id}/{t.Id})"));
+                {
+                    var joined = await parent.GetJoinedPrivateArchivedThreadsAsync(100, before, opts);
+                    capped |= joined.Count == 100;
+                    threads = threads.Concat(joined);
+                }
+                var archiveList = List("Archived threads", threads.OrderByDescending(t => t.ArchiveTimestamp)
+                    .Select(t => $"[{t.Name}](https://discord.com/channels/{guild.Id}/{t.Id}) · {t.ArchiveTimestamp.LocalDateTime:yyyy-MM-dd}"));
+                return capped ? archiveList + "\nFor older results use before:YYYY-MM-DD." : archiveList;
             }
             var matches = new List<ITextChannel>();
             foreach (var channel in key.Split(','))
@@ -428,6 +472,7 @@ static class DiscordReads
         • summarize #channel yesterday, before:YYYY-MM-DD, on:YYYY-MM-DD
         • channels, threads #channel, archived posts #forum, forums, voice, permissions #channel
         • server, coverage, roles, events, emojis, stickers
+        • channels page:2, archived threads #channel before:2026-01-01
         • Paste a message link or ask for context around it.
         • Reply to a public search with next page or previous page.
 

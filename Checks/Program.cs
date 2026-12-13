@@ -469,6 +469,12 @@ Check(DiscordReads.Command("can you check #system-alerts and summarise?") == "su
     DiscordReads.Command("search #alerts for outage", true) == "search #alerts outage" &&
     DiscordReads.Command("pins #news", true) == "pins #news" && DiscordReads.Command("/discord poll files|one|two") == null &&
     DiscordReads.Command("delete #alerts", true) == null, "scope Discord reads and keep writes separate");
+var names = Enumerable.Range(1, 10).Select(i => "room-" + i);
+Check(DiscordReads.Command("channels page:2", true) == "channels page:2" &&
+    DiscordReads.Command("archived threads #agent page:2 before:2026-01-01", true) == "archived #agent before:2026-01-01 page:2" &&
+    DiscordReads.ListPage("Channels", names, 2, false).Contains("room-10") &&
+    !DiscordReads.ListPage("Channels", names, 2, true).Contains("room-"),
+    "private list paging preserves archive filters and keeps names out of public replies");
 const string threadUrl = "https://discord.com/channels/123456789012345678/123456789012345678";
 Check(DiscordReads.Command("archived posts #support", true) == "archived #support" &&
     DiscordReads.Command("list active threads in #ops", true) == "threads #ops" &&
