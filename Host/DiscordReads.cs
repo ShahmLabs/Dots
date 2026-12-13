@@ -172,12 +172,6 @@ static class DiscordReads
          content.Contains(" recent messages** · ") && content.Contains("Refrence: https://discord.com/channels/")) &&
         !content.Contains("Partial scan");
 
-    internal static string? MonitorKey(string body)
-    {
-        var title = Regex.Match(body, @"(?im)^\s*\**Kuma\s*\|\s*(?:Down|Up)\s*\|\s*([^\r\n]+)");
-        return title.Success ? title.Groups[1].Value.Trim(' ', '*', '\x60').ToUpperInvariant() : null;
-    }
-
     internal static string Summary(int total, int incidents, int recoveries, int files, int polls)
     {
         if (total == 0) return "I found no eligible messages to summarize.";
@@ -382,14 +376,8 @@ static class DiscordReads
             if (string.IsNullOrWhiteSpace(body) && embeds.Length > 0) body = "Embedded media";
             if (m.Reactions.Count > 0 && action is "reactions" or "message")
                 body = "Reactions · " + string.Join(", ", m.Reactions.Select(r => $"{r.Key.Name} ×{r.Value.ReactionCount}")) + " · " + body;
-            var monitor = since.HasValue ? MonitorKey(body) : null;
-            bool incident = DiscordBot.Incident(body) || Regex.IsMatch(body, @"(?i)Kuma\s*\|\s*Down\b");
-            bool recovery = Regex.IsMatch(body, @"(?i)\b(resolved|recovered|back online|restored|fixed|up again)\b|Kuma\s*\|\s*Up\b");
-            if (monitor != null)
-            {
-                recovery = Regex.IsMatch(body, @"(?i)Kuma\s*\|\s*Up\b");
-                incident = !recovery;
-            }
+            var (monitor, incident, recovery) = DiscordBot.Classify(body);
+            monitor = monitor?.ToUpperInvariant();
             if (Sensitive(body) || string.IsNullOrWhiteSpace(body) ||
                 action == "timed-alerts" && !incident && !recovery ||
                 action == "alerts" && !incident || action == "files" && files.Length == 0 ||

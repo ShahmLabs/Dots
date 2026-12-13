@@ -75,13 +75,60 @@ static class DiscordBot
         return string.Join("\n", lines.Where(s => !string.IsNullOrWhiteSpace(s))).Trim();
     }
 
-    public static bool Incident(string body) => body.Length is > 0 and <= 4000 && (Problem.IsMatch(RoutineText.Replace(body, "")) || AppFailure.IsMatch(body)) &&
-        !Regex.IsMatch(body, @"(?i)\b(resolved|fixed|recovered|back online|no longer|false alarm|test alert)\b") && !Tools.Sensitive(body);
+    internal static (string? Monitor, bool Incident, bool Recovery) Classify(string body)
+    {
+        if (body.Length is 0 or > 4000 || Tools.Sensitive(body) || Regex.IsMatch(body, @"(?i)\b(false alarm|test alert)\b"))
+            return default;
 
-    public static string Draft(string body) =>
-        Regex.IsMatch(body, @"[\u0600-\u06FF]") ? "هل المشكلة ما زالت مستمرة؟ أي خدمة تأثرت ومتى بدأت؟" :
+        // Recovery cards also contain the original "Went Offline" timestamp and sometimes the previous error.
+        var kuma = Regex.Match(body, @"(?im)^[ \t*✅❌]*Kuma\s*\|\s*(?<state>Down|Up|Recovery|Recovered|Success|Warning)\s*\|\s*(?<name>[^\r\n]+)");
+        if (!kuma.Success)
+            kuma = Regex.Match(body, @"(?im)^[ \t*✅❌]*Your service (?<name>[^\r\n]+?) (?:is (?:back )?|went )(?<state>up|down)[.! ✅❌*\r]*$");
+        if (kuma.Success)
+        {
+            var state = kuma.Groups["state"].Value.ToLowerInvariant();
+            return (kuma.Groups["name"].Value.Trim(' ', '*', '\x60'), state == "down", state is "up" or "recovery" or "recovered");
+        }
+
+        var status = Regex.Match(body, @"(?im)(?:\||^[ \t*]*(?:status|result|outcome)\s*:)[ \t*\x60]*(success(?:ful)?|up|healthy|recovery|recovered|resolved|down|failure|failed|error)[ \t*\x60\r]*$");
+        if (status.Success)
+        {
+            var state = status.Groups[1].Value.ToLowerInvariant();
+            return (null, state is "down" or "failure" or "failed" or "error", state is "up" or "recovery" or "recovered" or "resolved");
+        }
+
+        bool recovery = Regex.IsMatch(body, @"(?i)\b(resolved|fixed|recovered|back online|no longer|restored|up again)\b");
+        bool problem = Problem.IsMatch(RoutineText.Replace(body, "")) || AppFailure.IsMatch(body);
+        return (null, problem && !recovery, recovery);
+    }
+
+    public static bool Incident(string body) => Classify(body).Incident;
+
+    public static string Draft(string body)
+    {
+        var alert = Classify(body);
+        if (!alert.Incident) return "";
+        if (alert.Monitor is string monitor)
+        {
+            var name = Regex.IsMatch(monitor, @"\A[\p{L}\p{N} _|()+.-]{1,100}\z") ? " **" + monitor + "**" : " a monitor";
+            var error = Regex.Match(body, @"(?im)^Error:[ \t]*([^\r\n]+)").Groups[1].Value;
+            var code = Regex.Match(error, @"(?i)\b(?:HTTP|status code|error)\W{1,8}([45]\d\d)\b");
+            var reason = code.Success ? " (HTTP " + code.Groups[1].Value + ")" :
+                Regex.IsMatch(error, @"(?i)\b(?:timeout|timed out|ETIMEDOUT)\b") ? " (request timed out)" :
+                Regex.IsMatch(error, @"(?i)\b(?:ECONNREFUSED|connection refused)\b") ? " (connection refused)" :
+                Regex.IsMatch(error, @"(?i)\b(?:ENOTFOUND|EAI_AGAIN)\b") ? " (DNS lookup failed)" :
+                Regex.IsMatch(error, @"(?i)\bno heartbeat\b") ? " (missed heartbeat)" : "";
+            return $"Kuma marked{name} down{reason}.";
+        }
+
+        var detail = DiscordReads.PublicDetail(body, true, false);
+        if (detail.Contains(" · HTTP ")) return detail + ".";
+        if (detail.StartsWith("Windows event "))
+            return detail + (Regex.IsMatch(body, @"(?i)\b(unhandled|application error|application crash)\b") ? ". Did the application restart successfully?" : ".");
+        var symptom = Problem.Match(RoutineText.Replace(body, "")).Value;
+        return Regex.IsMatch(body, @"[\u0600-\u06FF]") ? "هل المشكلة ما زالت مستمرة؟ أي خدمة تأثرت ومتى بدأت؟" :
         AppFailure.IsMatch(body) ? "Did the application restart successfully, or is the same error still happening?" :
-        Regex.IsMatch(body, @"(?i)\b(502|503|504|timed? out|timeout)\b") ?
+        Regex.IsMatch(body, @"(?i)\b(timed? out|timeout)\b") ?
         "Is the request timing out every time or only occasionally? Which service and approximate time should we check?" :
         Regex.IsMatch(body, @"(?i)\b(backup|backups)\b") ?
         "When was the last successful backup? Is this affecting one job or all of them?" :
@@ -91,7 +138,8 @@ static class DiscordBot
         "Is this affecting everyone or only one account? Please keep sign-in codes and account details private." :
         Regex.IsMatch(body, @"(?i)\b(crash|crashed|crashing|broken|not working)\b") ?
         "Is this still happening? What were you trying to do just before it stopped working?" :
-        "Is this still affecting anyone? Which service is affected, and when did it start?";
+        symptom == "" ? detail + "." : detail.Replace("Possible incident", "Reported issue · " + symptom) + ".";
+    }
 
     public static async Task Listen(Agent agent, string[] config, CancellationToken ct, bool monitor)
     {
@@ -262,7 +310,7 @@ static class DiscordBot
                 if (ct.IsCancellationRequested || message == null || message.Author.Id == client.CurrentUser.Id) return;
                 var body = Body(message);
                 agent.IncidentChanged(ct, room, id, body);
-                if (Incident(body) && (message.Author.Id != owner || room != AgentChannel))
+                if (message.Author.Id != owner || room != AgentChannel)
                     agent.FlagIncident(ct, guildId, room, id, body);
             }
             catch (OperationCanceledException) { }
@@ -280,7 +328,7 @@ static class DiscordBot
             {
                 if (!monitor) return Task.CompletedTask;
                 var body = Body(message);
-                if (Incident(body)) agent.FlagIncident(ct, guildId, room.Id, message.Id, body);
+                agent.FlagIncident(ct, guildId, room.Id, message.Id, body);
                 return Task.CompletedTask;
             }
             if (!agent.Allowed) return Task.CompletedTask;

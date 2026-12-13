@@ -385,6 +385,16 @@ using (var store = new Store(Path.Combine(plannerRoot, "dots.db")))
 }
 const string scan = "**Windows Alerts | Critical Event Monitor**\nLog: Application Alerted events: 0 Routine suppressed: 0 Critical events: 0";
 const string failure = "Event ID: 1026 Source: .NET Runtime Level: Error\nThe process was terminated due to an unhandled exception.";
+const string upCard = "Kuma | Up | Shop API\nWent Offline: yesterday\nError: HTTP 502";
+const string downCard = "Kuma | Down | Shop API\nError: Request failed with status code 502";
+Check(DiscordBot.Classify(upCard) == ("Shop API", false, true) && DiscordBot.Draft(upCard) == "" &&
+    !DiscordBot.Incident("✅ Your service Shop API is back up! ✅\nWent Offline: yesterday") &&
+    !DiscordBot.Incident("Backup | SUCCESS\nPrevious failure: yesterday") &&
+    !DiscordBot.Incident("Kuma | WARNING | Shop API\nTimeout") &&
+    DiscordBot.Incident("Kuma | Down | Shop API") &&
+    DiscordBot.Draft("Kuma | Down | https://private.example\nError: ECONNREFUSED").Contains("connection refused") &&
+    !DiscordBot.Draft("Kuma | Down | https://private.example").Contains("private"),
+    "monitor status takes precedence over historical errors and replies omit URLs");
 Check(DiscordReads.PublicDetail(scan + " " + failure, true, false) == "Windows event 1026 · .NET Runtime · Error · No critical events reported" &&
     DiscordReads.PublicDetail(scan.Replace("Critical events: 0", "Critical events: 2") + " " + failure, true, false).EndsWith("Critical events reported"),
     "Windows summaries separate event IDs and critical counts without exposing event text");
@@ -412,9 +422,9 @@ using (var agent = Planner())
         DiscordReads.Command("any updates today?", true) == "history-summary today" &&
         DiscordReads.Command("anything new?") == null && DiscordReads.Command("any updates on my laptop?", true) == null,
         "Discord catch-ups use live reads and pass the triggering message ID without hijacking unrelated questions");
-    Check(DiscordReads.MonitorKey("Kuma | Down | Ollama | API Availability\nError 502") ==
-            DiscordReads.MonitorKey("Kuma | Up | Ollama | API Availability\nRecovery") &&
-        DiscordReads.MonitorKey("Kuma | Up | Ollama") != DiscordReads.MonitorKey("Kuma | Up | Discord") &&
+    Check(DiscordBot.Classify("Kuma | Down | Ollama | API Availability\nError 502").Monitor ==
+            DiscordBot.Classify("Kuma | Up | Ollama | API Availability\nRecovery").Monitor &&
+        DiscordBot.Classify("Kuma | Up | Ollama").Monitor != DiscordBot.Classify("Kuma | Up | Discord").Monitor &&
         DiscordReads.IsRecap("Nothing new since 01:20.") && !DiscordReads.IsRecap("**Updates since 01:20**\nPartial scan"),
         "compare complete monitor names and ignore incomplete catch-up checkpoints");
     const string screenshot = "can you check <#123456789012345678> and summarise?";
@@ -494,11 +504,13 @@ using (var agent = Planner())
     agent.Handle(new("monitor-server", "on"), true);
     var sent = new List<Change>();
     agent.RegisterReplies(default, (change, _) => { sent.Add(change); return Task.FromResult("Posted in #agent."); });
-    agent.FlagIncident(default, 123, 456, 792, "The API is down");
+    agent.FlagIncident(default, 123, 456, 794, upCard);
+    agent.FlagIncident(default, 123, 456, 792, downCard);
     agent.FlagIncident(default, 123, 456, 793, "The API is down");
     agent.Tick();
     for (int i = 0; i < 100 && agent.Handle(new("state"), true).Status == "Investigating"; i++) await Task.Delay(25);
-    Check(sent.Count == 1 && sent[0].Name == "123/456/792" && sent[0].Before == Store.Hash("The API is down"),
+    Check(sent.Count == 1 && sent[0].Name == "123/456/792" && sent[0].Before == Store.Hash(downCard) &&
+        sent[0].Content == "Kuma marked **Shop API** down (HTTP 502).",
         "monitoring dispatches one automatic reply and respects the cooldown");
 }
 using (var agent = new Agent(Path.Combine(root, "reviews"), plannerSettings, () => context))

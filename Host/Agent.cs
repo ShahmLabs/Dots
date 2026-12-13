@@ -64,12 +64,14 @@ sealed partial class Agent : IDisposable
 
     public void FlagIncident(CancellationToken connection, ulong server, ulong channel, ulong message, string body)
     {
+        var draft = DiscordBot.Draft(body);
+        if (draft.Length == 0) return;
         lock (sync)
         {
             if (connection.IsCancellationRequested || !monitorServer || Now < nextIncident || Refresh() != "") return;
             var target = $"{server}/{channel}/{message}";
             if (db.Find("incident-" + message) != null) return;
-            string proposal = broker.Reply(target, DiscordBot.Draft(body), Hash(body));
+            string proposal = broker.Reply(target, draft, Hash(body));
             if (!proposal.StartsWith("Review") || RunPending() != "") return;
             nextIncident = Now + 120;
             db.Add("chat", name, $"[Possible Discord incident](https://discord.com/channels/{target}) · Reply queued for #agent.", digest: "alert", id: "incident-" + message);
