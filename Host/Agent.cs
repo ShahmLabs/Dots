@@ -42,19 +42,19 @@ sealed partial class Agent : IDisposable
     long nextIncident;
     Func<Change, CancellationToken, Task<string>>? sendReply;
 
-    volatile Func<string, CancellationToken, bool, Task<string>>? readDiscord;
-    public void RegisterReader(CancellationToken connection, Func<string, CancellationToken, bool, Task<string>> read)
+    volatile Func<string, CancellationToken, bool, ulong, Task<string>>? readDiscord;
+    public void RegisterReader(CancellationToken connection, Func<string, CancellationToken, bool, ulong, Task<string>> read)
     {
         lock (sync) if (!connection.IsCancellationRequested) readDiscord = read;
     }
-    Task<string> ReadDiscord(string command, CancellationToken ct, bool linksOnly = false)
+    Task<string> ReadDiscord(string command, CancellationToken ct, bool linksOnly = false, ulong questionId = 0)
     {
         if (command.StartsWith("preview "))
         {
             command = command[8..];
             linksOnly = true;
         }
-        return readDiscord?.Invoke(command, ct, linksOnly) ?? Task.FromResult("I’m still waiting for Discord to connect. Try again in a moment.");
+        return readDiscord?.Invoke(command, ct, linksOnly, questionId) ?? Task.FromResult("I’m still waiting for Discord to connect. Try again in a moment.");
     }
 
     public void RegisterReplies(CancellationToken connection, Func<Change, CancellationToken, Task<string>> send)
@@ -135,7 +135,7 @@ sealed partial class Agent : IDisposable
         lock (sync) if (!token.IsCancellationRequested) BotState = status;
     }
     public bool Allowed { get { lock (sync) return Refresh() == ""; } }
-    public async Task<string?> DiscordReply(string question, bool direct, CancellationToken connection)
+    public async Task<string?> DiscordReply(string question, bool direct, CancellationToken connection, ulong questionId = 0)
     {
         Context snapshot;
         CancellationToken ct;
@@ -173,7 +173,7 @@ sealed partial class Agent : IDisposable
             }
             var query = DiscordReads.Command(request, inDiscord: true);
             if (query == "help") return DiscordReads.Help;
-            if (query != null) return await ReadDiscord(query, ct, linksOnly: !direct);
+            if (query != null) return await ReadDiscord(query, ct, linksOnly: !direct, questionId: questionId);
             string proposal = "";
             var answer = await Tools.Ask(cfg, question, "", [], name, "", snapshot, _ => { }, s => proposal = s, ct, discord: true, publicChat: !direct);
             lock (sync)

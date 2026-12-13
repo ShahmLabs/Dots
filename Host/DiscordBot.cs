@@ -159,7 +159,7 @@ static class DiscordBot
                             .AddOption("message", ApplicationCommandOptionType.String, "Question", isRequired: true).Build());
                     registered = true;
                 }
-                agent.RegisterReader(ct, (command, cancel, linksOnly) => DiscordReads.Read(client, guild, client.CurrentUser.Id, owner, command, cancel, linksOnly));
+                agent.RegisterReader(ct, (command, cancel, linksOnly, questionId) => DiscordReads.Read(client, guild, client.CurrentUser.Id, owner, command, cancel, linksOnly, questionId));
                 var readable = DiscordReads.Readable(guild).Length;
                 agent.ReportDiscord(ct, (monitor ? "Connected · monitoring server" : "Connected") + $" · {readable} readable channels and threads");
             }
@@ -316,7 +316,7 @@ static class DiscordBot
                     if (searches.Count >= 32) searches.Remove(searches.Keys.Min());
                     searches[sent.Id] = request;
                 }
-            });
+            }, message.Id);
             return Task.CompletedTask;
         };
         client.SlashCommandExecuted += async command =>
@@ -336,12 +336,12 @@ static class DiscordBot
             string text = command.Data.Options.FirstOrDefault(o => o.Name == "message")?.Value as string ?? "";
             _ = Dispatch(Contextualize(text, command.Channel.Id), true, answer => command.ModifyOriginalResponseAsync(m => { m.Content = answer; m.AllowedMentions = AllowedMentions.None; }));
         };
-        async Task Dispatch(string? question, bool direct, Func<string, Task> reply)
+        async Task Dispatch(string? question, bool direct, Func<string, Task> reply, ulong questionId = 0)
         {
             try
             {
                 string? answer = question == null ? "Which result? Try `context for result 2` or paste the message link." :
-                    await agent.DiscordReply(question, direct, ct);
+                    await agent.DiscordReply(question, direct, ct, questionId);
                 if (ct.IsCancellationRequested) return;
                 if (answer == null || !agent.Allowed)
                 {

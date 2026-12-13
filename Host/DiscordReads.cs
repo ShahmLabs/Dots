@@ -87,7 +87,10 @@ static class DiscordReads
             return action is "help" or "permissions" or "server" ? action : Paged(action);
         }
         if (inDiscord && Regex.IsMatch(text, @"(?i)\b(what can you do|what (?:tools|commands|features) (?:do you have|are available)|your capabilities)\b")) return "help";
-        var summary = Regex.IsMatch(text, @"(?i)\b(summari[sz]e|summary|recap|catch me up|what happened|what did i miss|tldr)\b");
+        var summary = Regex.IsMatch(text, @"(?i)\b(summari[sz]e|summary|recap|catch me up|what happened|what did i miss|tldr)\b") ||
+            Regex.IsMatch(Regex.Replace(text, Link, "").Trim(),
+                @"(?i)^(?:hey[ ,]+)?(?:dots?[ ,]+)?(?:anything new|what(?:['’]s| is) new|any (?:updates|news|new messages|recent activity)|did i miss anything)" +
+                @"(?: (?:on|in|across)(?: (?:discord|(?:the |this )?server))?)?(?: (?:today|yesterday|recently|lately))?[?.! ]*$");
         var filter = Regex.Match(text, @"(?i)\b(pins|pinned|files|attachments|links|polls|reactions|images|photos|videos|audio|voice messages|forwards|forwarded|embeds|sticker messages)\b").Value.ToLowerInvariant();
         if (filter == "photos") filter = "images";
         if (filter == "forwarded") filter = "forwards";
@@ -178,7 +181,7 @@ static class DiscordReads
             (pages > 1 ? $"\nPage {page}/{pages}" : "") + (page < pages ? $" · Add `page:{page + 1}` for more." : "");
     }
 
-    public static async Task<string> Read(DiscordSocketClient client, SocketGuild guild, ulong self, ulong owner, string command, CancellationToken ct, bool linksOnly)
+    public static async Task<string> Read(DiscordSocketClient client, SocketGuild guild, ulong self, ulong owner, string command, CancellationToken ct, bool linksOnly, ulong questionId)
     {
         var action = command.Split(' ', 2)[0];
         int listPage = 1;
@@ -283,6 +286,7 @@ static class DiscordReads
         var hits = new List<(DateTimeOffset time, string url, string excerpt, bool incident, bool recovery, int files, bool poll)>();
         void Add(IMessage m)
         {
+            if (m.Id == questionId && m.Id != messageId) return;
             if (m.Author.Id == self && messageId == 0 && !indexed) return;
             var poll = (m as IUserMessage)?.Poll;
             var parts = DiscordBot.Parts(m).ToArray();
@@ -448,7 +452,7 @@ static class DiscordReads
                 shown = groups.Take(3).Select(g => g.First());
                 if (groups.All(g => g.Key.StartsWith("Windows event ")))
                     headline = $"**{recent.Length} Windows reports** · {groups.Length} distinct event groups";
-                if (groups.Length > 3) headline += "\nShowing the three most frequent alert groups first.";
+                if (groups.Length > 3) headline += "\nShowing three groups, prioritizing alerts and recoveries.";
             }
             else
             {
@@ -468,7 +472,7 @@ static class DiscordReads
         foreach (var x in shown)
         {
             int repeats = linksOnly && action == "summary" ? recent.Count(y => y.excerpt == x.excerpt) : 1;
-            string label = repeats > 1 ? $"{repeats} reports · latest " : "";
+            string label = repeats > 1 ? $"{repeats} messages · latest " : "";
             var prefix = linksOnly ? $"**{++number}.** " : "";
             if (action == "context" && x.url.EndsWith("/" + messageId, StringComparison.Ordinal)) prefix += "**Original** · ";
             string row = $"\n\n{prefix}{x.excerpt}\n{label}{x.time.LocalDateTime:MMM d, HH:mm}\nRefrence: {x.url}";

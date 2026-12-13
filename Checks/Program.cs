@@ -318,7 +318,13 @@ using (var agent = Planner())
     var countBefore = agent.Handle(new("state"), true).Chat.Length;
     Check((await agent.DiscordReply("help", true, default))?.Contains("one-time") == true &&
         agent.Handle(new("state"), true).Chat.Length == countBefore, "private slash answers stay out of chat");
-    agent.RegisterReader(default, (command, _, linksOnly) => Task.FromResult($"{command}|{linksOnly}"));
+    agent.RegisterReader(default, (command, _, linksOnly, questionId) =>
+        Task.FromResult($"{command}|{linksOnly}" + (questionId == 0 ? "" : $"|skip:{questionId}")));
+    Check(await agent.DiscordReply("anything new?", false, default, 42) == "summary|True|skip:42" &&
+        await agent.DiscordReply("what’s new in #ops?", true, default) == "summary #ops|False" &&
+        DiscordReads.Command("any updates today?", true) == "history-summary today" &&
+        DiscordReads.Command("anything new?") == null && DiscordReads.Command("any updates on my laptop?", true) == null,
+        "Discord catch-ups use live reads and pass the triggering message ID without hijacking unrelated questions");
     const string screenshot = "can you check <#123456789012345678> and summarise?";
     Check(DiscordBot.Contextualize("check this channel", 123456789012345678) == "check <#123456789012345678>" &&
         DiscordReads.Command("summarise my emails", true) == null, "scope local channel reads without hijacking other apps");
