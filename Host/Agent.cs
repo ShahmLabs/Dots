@@ -76,6 +76,33 @@ sealed partial class Agent : IDisposable
         }
     }
 
+    public bool CheckIncidentEdit(CancellationToken connection, ulong message, string update)
+    {
+        lock (sync) return !connection.IsCancellationRequested && monitorServer &&
+            (db.Find("incident-" + message) != null || Now >= nextIncident && DiscordBot.Incident(update)) && Refresh() == "";
+    }
+
+    public void IncidentChanged(CancellationToken connection, ulong channel, ulong message, string? body)
+    {
+        lock (sync)
+        {
+            if (connection.IsCancellationRequested || !monitorServer || db.Find("incident-" + message) is not { } alert) return;
+            foreach (var pending in db.Rows("kind='approval' or status='Approved'"))
+            {
+                if (Change.Parse(pending) is not { Kind: "Reply" } reply ||
+                    !reply.Name.EndsWith($"/{channel}/{message}", StringComparison.Ordinal) ||
+                    body != null && reply.Before == Hash(body)) continue;
+                db.Atomic(() =>
+                {
+                    db.Move(pending, "Cancelled");
+                    var reason = body == null ? "The Discord message was deleted." :
+                        $"The [Discord message](https://discord.com/channels/{reply.Name}) changed.";
+                    db.Move(alert, alert.Status, reason + " I withdrew the draft.", "chat");
+                });
+            }
+        }
+    }
+
     volatile string BotState = "Not connected";
     CancellationTokenSource? bot;
     string BotFile => Path.Combine(root, "discord.key");

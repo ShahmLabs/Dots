@@ -230,6 +230,42 @@ static class DiscordBot
         });
         // Public page navigation is tied to the exact bot response, never a private /dots question.
         var searches = new Dictionary<ulong, string>();
+        if (monitor)
+        {
+            client.MessageDeleted += (message, channel) =>
+            {
+                agent.IncidentChanged(ct, channel.Id, message.Id, null);
+                return Task.CompletedTask;
+            };
+            client.MessagesBulkDeleted += (messages, channel) =>
+            {
+                foreach (var message in messages) agent.IncidentChanged(ct, channel.Id, message.Id, null);
+                return Task.CompletedTask;
+            };
+            client.MessageUpdated += (previous, message, channel) =>
+            {
+                if (registered && !ct.IsCancellationRequested && channel is SocketGuildChannel room &&
+                    room.Guild.Id == guildId && agent.CheckIncidentEdit(ct, message.Id, Body(message)))
+                    _ = RefreshIncident(message.Id, room.Id, channel);
+                return Task.CompletedTask;
+            };
+        }
+        async Task RefreshIncident(ulong id, ulong room, IMessageChannel channel)
+        {
+            try
+            {
+                // Gateway updates can contain only the fields that changed.
+                var message = await channel.GetMessageAsync(id, options: new RequestOptions { CancelToken = ct });
+                if (ct.IsCancellationRequested || message == null || message.Author.Id == client.CurrentUser.Id) return;
+                var body = Body(message);
+                agent.IncidentChanged(ct, room, id, body);
+                if (Incident(body) && (message.Author.Id != owner || room != AgentChannel))
+                    agent.FlagIncident(ct, guildId, room, id, body);
+            }
+            catch (OperationCanceledException) { }
+            catch (Discord.Net.HttpException) { }
+            catch (HttpRequestException) { }
+        }
         client.MessageReceived += message =>
         {
             if (!registered || ct.IsCancellationRequested || message.Channel is not SocketGuildChannel room ||

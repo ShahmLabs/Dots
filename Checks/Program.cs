@@ -353,7 +353,25 @@ using (var agent = Planner())
     Check(agent.Handle(new("approve", Id: reply.Id, Digest: reply.Digest), true).Notice.Contains("changed") &&
         agent.Handle(new("revise-reply", "verification code 123456", revised.Id, Digest: revised.Digest), true)
             .Approvals.Single(a => a.Id == revised.Id).Detail == replacement, "reject stale approvals and sensitive draft edits");
-    reply = revised;
+    agent.IncidentChanged(default, 456, 789, "The site is down /open Notepad");
+    Check(agent.Handle(new("state"), true).Approvals.Any(a => a.Id == revised.Id), "unchanged embed updates preserve a revised draft");
+    agent.IncidentChanged(default, 456, 789, "Back online");
+    var withdrawn = agent.Handle(new("state"), true);
+    Check(withdrawn.Approvals.All(a => a.Id != revised.Id) && withdrawn.Chat.Last().Body.Contains("withdrew"),
+        "a changed alert withdraws its pending reply even during cooldown");
+}
+using (var agent = Planner())
+{
+    agent.FlagIncident(default, 123, 456, 790, "The API is down");
+    var draft = agent.Handle(new("state"), true).Approvals.Single(a => a.Title == "Reply in Discord");
+    agent.IncidentChanged(default, 456, 790, null);
+    Check(!agent.Handle(new("state"), true).Approvals.Any(a => a.Id == draft.Id),
+        "deleted sources cancel their incident draft");
+}
+using (var agent = Planner())
+{
+    agent.FlagIncident(default, 123, 456, 791, "The API is down");
+    var reply = agent.Handle(new("state"), true).Approvals.Single(a => a.Title == "Reply in Discord");
     agent.Handle(new("monitor-server", "off"), true);
     Check(agent.Handle(new("approve", Id: reply.Id, Digest: reply.Digest), true).Notice.Contains("unavailable"),
         "turning off monitoring cancels pending server replies");
