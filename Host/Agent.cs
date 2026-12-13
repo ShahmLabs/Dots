@@ -135,7 +135,8 @@ sealed partial class Agent : IDisposable
         lock (sync) if (!token.IsCancellationRequested) BotState = status;
     }
     public bool Allowed { get { lock (sync) return Refresh() == ""; } }
-    public async Task<string?> DiscordReply(string question, bool direct, CancellationToken connection, ulong questionId = 0)
+    public async Task<string?> DiscordReply(string question, bool direct, CancellationToken connection, ulong questionId = 0,
+        DiscordConversation? conversation = null, Func<string, Task>? acknowledge = null)
     {
         Context snapshot;
         CancellationToken ct;
@@ -154,14 +155,13 @@ sealed partial class Agent : IDisposable
         }
         try
         {
-            var request = question.Split("\n\nMy reply refers to your message: ", 2)[0];
-            if (DiscordSearch.PageRequest(request))
+            if (DiscordSearch.PageRequest(question))
                 return direct ? "Repeat your private search with page:2. Private questions aren’t saved." :
                     "Reply to a recent search result, or repeat your search with page:2.";
-            if (request.StartsWith("!dots ", StringComparison.OrdinalIgnoreCase))
+            if (question.StartsWith("!dots ", StringComparison.OrdinalIgnoreCase))
             {
                 if (direct) return "Private questions are read-only. Use #agent to request a change.";
-                var command = request[6..].Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+                var command = question[6..].Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
                 if (command.Length != 2 || !DiscordReads.IsWrite(command[0]))
                     return "Use help for Discord actions. Ask read-only questions directly.";
                 lock (sync)
@@ -171,14 +171,44 @@ sealed partial class Agent : IDisposable
                     return broker.PendingId != "" ? "Review this change in Dots → Approvals. I haven’t applied it yet." : notice;
                 }
             }
-            var query = DiscordReads.Command(request, inDiscord: true);
+            var query = DiscordReads.Command(question, inDiscord: true);
             if (query == "help") return DiscordReads.Help;
-            if (query != null) return await ReadDiscord(query, ct, linksOnly: !direct, questionId: questionId);
-            string proposal = "";
-            var answer = await Tools.Ask(cfg, question, "", [], name, "", snapshot, _ => { }, s => proposal = s, ct, discord: true, publicChat: !direct);
+            async Task Confirm(string text)
+            {
+                if (direct || acknowledge == null) return;
+                try { await acknowledge(text); }
+                catch (Exception ex) when (ex is Discord.Net.HttpException or HttpRequestException or InvalidDataException) { }
+                acknowledge = null;
+                ct.ThrowIfCancellationRequested();
+            }
+            if (query != null)
+            {
+                await Confirm("I’ll check Discord now.");
+                return await ReadDiscord(query, ct, linksOnly: !direct, questionId: questionId);
+            }
+            if (direct) conversation = null;
+            string proposal = "", memory = "", fact = "";
+            Item[] history = [];
+            if (conversation != null && cfg.Inference)
+            {
+                if (System.Text.RegularExpressions.Regex.IsMatch(question, @"(?i)^(?:(?:can|could|would) you |please )?(?:find|look up|search|check|compare|explain|summari[sz]e|write)\b"))
+                    await Confirm("Let me take a look.");
+                history = await conversation.Lookup("", ct);
+                var previous = history.LastOrDefault(m => m.Title == "Owner")?.Body;
+                lock (sync) memory = db.Recall($"{question} {conversation.Quote} {previous}", conversation.Scope);
+            }
+            async Task<Item[]> Search(string term)
+            {
+                await Confirm("Let me look back through our chat.");
+                return await conversation!.Lookup(term, ct);
+            }
+            var answer = await Tools.Ask(cfg, question, memory, history, name, "", snapshot, _ => { }, s => proposal = s, ct,
+                discord: true, publicChat: !direct, quotedMessage: conversation?.Quote ?? "",
+                searchChat: conversation == null ? null : Search, remember: value => fact = value);
             lock (sync)
             {
                 if (ct.IsCancellationRequested || Refresh() != "") return null;
+                if (conversation != null && fact != "") LearnDiscordFact(conversation.Scope, question, fact);
                 return proposal == "" ? answer : "Please use Dots for tasks or changes. This question stays private.";
             }
         }
@@ -378,7 +408,7 @@ sealed partial class Agent : IDisposable
                 else if (q.Op is "forget" or "edit" && db.Find(q.Id) is { Kind: "memory" } m)
                 {
                     if (q.Op == "edit" && (Tools.Sensitive(q.Text) || string.IsNullOrWhiteSpace(q.Text))) notice = "Invalid memory.";
-                    else db.Atomic(() => { db.Remove(m); if (q.Op == "edit") db.Add("memory", m.Status, q.Text, digest: m.Digest); });
+                    else db.Atomic(() => { db.Remove(m); if (q.Op == "edit") db.Add("memory", m.Status, q.Text, digest: m.Digest.StartsWith("discord:") ? "" : m.Digest); });
                 }
                 else if (q.Op == "react" && db.Find(q.Id) is { Kind: "chat" } rated && q.Text is "🩷" or "👍" or "👎" or "🦋" or "😂" or "✅" or "❤️" or "🔥" or "🎉" or "👀")
                     db.Atomic(() =>

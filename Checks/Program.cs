@@ -299,6 +299,24 @@ using (var agent = Planner())
     agent.Handle(new("observe", "off"), true);
     Check(!State().ObserveApps && store.Scalar("select count(*) from entries where kind='sample'") == "0", "disabling observation clears samples");
 }
+using (var learner = Planner())
+using (var store = new Store(Path.Combine(plannerRoot, "dots.db")))
+{
+    const string scope = "discord:test", fact = "AWAC is my local model gateway";
+    const string uncertain = "I may have forgotten maintenance mode";
+    learner.LearnDiscordFact(scope, uncertain, uncertain);
+    learner.LearnDiscordFact(scope, "I was running models", fact);
+    Check(store.Rows("digest=$p0", scope).Length == 0, "skip uncertain and invented Discord memories");
+    learner.LearnDiscordFact(scope, fact + ".", fact);
+    learner.LearnDiscordFact(scope, fact, fact);
+    var learned = store.Rows("digest=$p0", scope).Single();
+    Check(store.Recall("AWAC tea", scope) == fact && store.Recall("AWAC", "discord:other") == "",
+        "Discord recall excludes private facts, duplicates and other bindings");
+    learner.Handle(new("edit", "AWAC private correction", Id: learned.Id), true);
+    Check(store.Recall("AWAC", scope) == "" && store.Recall("AWAC").Contains("private correction"),
+        "private edits stay out of public recall");
+    learner.Handle(new("forget", Id: store.Rows("kind='memory'").Single(e => e.Body == "AWAC private correction").Id), true);
+}
 const string scan = "**Windows Alerts | Critical Event Monitor**\nLog: Application Alerted events: 0 Routine suppressed: 0 Critical events: 0";
 const string failure = "Event ID: 1026 Source: .NET Runtime Level: Error\nThe process was terminated due to an unhandled exception.";
 Check(DiscordReads.PublicDetail(scan + " " + failure, true, false) == "Windows event 1026 · .NET Runtime · Error · No critical events reported" &&
@@ -336,9 +354,13 @@ using (var agent = Planner())
     const string screenshot = "can you check <#123456789012345678> and summarise?";
     Check(DiscordBot.Contextualize("check this channel", 123456789012345678) == "check <#123456789012345678>" &&
         DiscordReads.Command("summarise my emails", true) == null, "scope local channel reads without hijacking other apps");
+    var chat = new DiscordConversation("discord:test", "Dots: check #other", (_, _) => throw new InvalidOperationException());
+    int confirmations = 0;
+    Task Confirm(string text) { confirmations++; return Task.CompletedTask; }
     Check(await agent.DiscordReply(screenshot, false, default) == "summary #123456789012345678|True" &&
-        await agent.DiscordReply(screenshot + "\n\nMy reply refers to your message: hi!", false, default) == "summary #123456789012345678|True" &&
-        await agent.DiscordReply("summarize #system-alerts", true, default) == "summary #system-alerts|False",
+        await agent.DiscordReply(screenshot, false, default, conversation: chat, acknowledge: Confirm) == "summary #123456789012345678|True" &&
+        await agent.DiscordReply("summarize #system-alerts", true, default, acknowledge: Confirm) == "summary #system-alerts|False" &&
+        await agent.DiscordReply("thanks", false, default, acknowledge: Confirm) == Tools.Thanks("thanks") && confirmations == 1,
         "channel mentions, reply context and private summaries route to Discord before the model");
     Check(await agent.DiscordReply("/discord preview " + screenshot, true, default) == "summary #123456789012345678|True" &&
         DiscordReads.Command("/discord preview send hello") == null && DiscordReads.Command("/discord coverage") == "coverage",

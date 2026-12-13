@@ -8,6 +8,17 @@ sealed partial class Agent
     const string Bullets = "Use bullet points for multi-part answers.";
     const string Tables = "Use tables when comparing options.";
 
+    internal void LearnDiscordFact(string scope, string question, string fact)
+    {
+        fact = fact.Trim().TrimEnd('.');
+        if (fact.Length is < 8 or > 240 || Tools.Sensitive(question) ||
+            Regex.IsMatch(question, @"(?i)[?؟]|https?://|\b(may|might|maybe|probably|unsure|guess|think|perhaps|possibly|today|yesterday|just|forgot|testing|fixed)\b") ||
+            !Regex.Split(question, @"(?<=[.!])\s+|\r?\n").Any(line => line.Trim().TrimEnd('.') == fact)) return;
+        var saved = db.Rows("kind='memory'");
+        if (saved.Length >= 100 || saved.Any(m => m.Digest == scope && m.Body.Equals(fact, StringComparison.OrdinalIgnoreCase))) return;
+        db.Add("memory", "Discord · #agent", fact, digest: scope);
+    }
+
     void LearnCheck(string command)
     {
         if (!cfg.ObserveApps || !cfg.Proactive || gate != "" || !Broker.ValidSkill(command) ||

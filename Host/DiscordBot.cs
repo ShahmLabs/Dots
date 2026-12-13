@@ -4,6 +4,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
+record DiscordConversation(string Scope, string Quote, Func<string, CancellationToken, Task<Item[]>> Lookup);
+
 static class DiscordBot
 {
     public const ulong AgentChannel = 123456789012345678;
@@ -305,19 +307,49 @@ static class DiscordBot
                     if (searches.TryGetValue(reference!.Id, out var previous))
                         question = DiscordSearch.TurnPage(previous, question)!;
             }
-            string request = question;
-            if (!action && replying && !DiscordSearch.PageRequest(request) && question.Length is > 0 and < 900 && DiscordReads.Command(request, true) == null)
-                question += "\n\nMy reply refers to your message: " + reference!.Content[..Math.Min(240, reference.Content.Length)];
+            async Task<Item[]> Lookup(string term, CancellationToken cancel)
+            {
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+                limit.CancelAfter(TimeSpan.FromSeconds(8));
+                try
+                {
+                    IEnumerable<IMessage> rows;
+                    if (term == "")
+                        rows = await message.Channel.GetMessagesAsync(message.Id, Direction.Before, 20,
+                            options: new RequestOptions { CancelToken = limit.Token }).FlattenAsync();
+                    else
+                    {
+                        var search = new SearchGuildMessages
+                        {
+                            ChannelIds = new[] { AgentChannel }, AuthorIds = new[] { owner },
+                            Content = term, MaxMessageId = message.Id, Limit = 6,
+                            SortAlgorithm = SortAlgorithm.Timestamp, SortDirection = SortDirection.Descending
+                        };
+                        rows = (await DiscordSearch.Fetch(room.Guild, search, limit.Token)).Messages;
+                    }
+                    return rows.Where(m => m.Channel.Id == AgentChannel && m.Id < message.Id &&
+                            (m.Author.Id == owner || term == "" && m.Author.Id == client.CurrentUser.Id) &&
+                            !string.IsNullOrWhiteSpace(m.Content) && !DiscordReads.Sensitive(m.Content) &&
+                            (term != "" || m.Timestamp > message.Timestamp.AddHours(-2)))
+                        .OrderByDescending(m => m.Id).Take(8).Reverse()
+                        .Select(m => new Item(m.Id.ToString(), m.Author.Id == owner ? "Owner" : "Dots", m.Content)).ToArray();
+                }
+                catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { return []; }
+                catch (Exception ex) when (ex is Discord.Net.HttpException or HttpRequestException) { return []; }
+            }
+            string quote = reference != null && (replying || reference.Author.Id == owner) && !DiscordReads.Sensitive(reference.Content)
+                ? (replying ? "Dots: " : "Owner: ") + reference.Content[..Math.Min(600, reference.Content.Length)] : "";
+            var conversation = room.Id == AgentChannel ? new DiscordConversation("discord:" + Store.Hash($"{guildId}/{owner}"), quote, Lookup) : null;
             _ = Dispatch(clarify ? null : question, false, async answer =>
             {
                 var sent = await Post(room.Id, message.Id, answer, ct);
-                if (!answer.Contains("indexed results checked.") || DiscordReads.Command(request, true) == null) return;
+                if (!answer.Contains("indexed results checked.") || DiscordReads.Command(question, true) == null) return;
                 lock (searches)
                 {
                     if (searches.Count >= 32) searches.Remove(searches.Keys.Min());
-                    searches[sent.Id] = request;
+                    searches[sent.Id] = question;
                 }
-            }, message.Id);
+            }, message.Id, conversation);
             return Task.CompletedTask;
         };
         client.SlashCommandExecuted += async command =>
@@ -337,12 +369,12 @@ static class DiscordBot
             string text = command.Data.Options.FirstOrDefault(o => o.Name == "message")?.Value as string ?? "";
             _ = Dispatch(Contextualize(text, command.Channel.Id), true, answer => command.ModifyOriginalResponseAsync(m => { m.Content = answer; m.AllowedMentions = AllowedMentions.None; }));
         };
-        async Task Dispatch(string? question, bool direct, Func<string, Task> reply, ulong questionId = 0)
+        async Task Dispatch(string? question, bool direct, Func<string, Task> reply, ulong questionId = 0, DiscordConversation? conversation = null)
         {
             try
             {
                 string? answer = question == null ? "Which result? Try `context for result 2` or paste the message link." :
-                    await agent.DiscordReply(question, direct, ct, questionId);
+                    await agent.DiscordReply(question, direct, ct, questionId, conversation, direct ? null : reply);
                 if (ct.IsCancellationRequested) return;
                 if (answer == null || !agent.Allowed)
                 {

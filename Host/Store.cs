@@ -105,11 +105,11 @@ sealed class Store : IDisposable
     }
     static IEnumerable<string> Words(string text) => Regex.Matches(text.ToLowerInvariant(), @"[\p{L}\p{N}]{2,}")
         .Select(m => Hash(m.Value)).Distinct().Take(128);
-    public string Recall(string query)
+    public string Recall(string query, string scope = "")
     {
         string match = string.Join(" OR ", Words(query).Take(16));
         if (match == "") return "";
-        return string.Join("\n", Rows("kind='memory' and id in (select id from terms where terms match $p0 order by rank limit 4)", match)
+        return string.Join("\n", Rows("kind='memory' and id in (select id from terms where terms match $p0 and ($p1='' or id in (select id from entries where digest=$p1)) order by rank limit 4)", match, scope)
             .Select(x => x.Body));
     }
     public string Add(string kind, string status, string body, long due = 0, string digest = "", string? id = null)
