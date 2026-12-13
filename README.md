@@ -8,7 +8,7 @@ On the desktop, extract the full ZIP to a writable private folder and run **Star
 
 Use ordinary messages like “How is my PC running?”, “Keep an eye on my homelab and tell me if something goes down” or “Remind me in 15 minutes to check the oven.” Click the avatar for Activity and the calendar for Scheduled. Review pending actions before approval. Requests expire after five minutes. Pause suspends the agent. Stop cancels pending work and persists until resumed locally. Close hides the Windows client in the tray. Exit client leaves the windowless host running. Click the tray icon to reopen. Right-click a message or hold it on Android to reply, copy or react. Sent means the client wrote the request. Received means the host saved it. Read means processing began. Responded means the job completed. The avatar moves while working and rests when paused. Try “Is Codex running?” or “Open Notepad”. Direct requests to open known apps run immediately.
 
-For a standalone chat request about running processes, homelab services or Wikipedia research, the local AWAC model can summarize the result above the original evidence. If the model is unavailable, the evidence still appears. The PC health summary uses the same limits as the background pause rule.
+For natural-language questions, the local AWAC model can combine PC and homelab checks and answer using the current request, quoted message and recent conversation. Drive checks cover volume details and top-level counts only. Use commands such as /health or /processes for the full report without inference. The PC health summary uses the same limits as the background pause rule.
 
 ## Windows startup
 

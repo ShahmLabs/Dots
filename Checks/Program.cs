@@ -25,6 +25,39 @@ static void Check(bool ok, string label)
     if (!ok) { Console.Error.WriteLine("FAIL " + label); Environment.Exit(1); }
     Console.WriteLine("PASS " + label);
 }
+Check(new[] { "/health", "/windows", "/services", "/processes", "/app Code", "/drive D:" }.All(Tools.IsLocalRead) &&
+    !new[] { "/open Code", "/drive D:\\file", "/app X\n/open Y", "/note test hi", "/discord send hi" }.Any(Tools.IsLocalRead),
+    "only validated local reads can enter the evidence step");
+
+if (args.Contains("--live-chat"))
+{
+    var reads = new List<string>();
+    async Task<string> Ask(string question, string quote = "", Item[]? history = null)
+    {
+        reads.Clear();
+        var answer = await Tools.Ask(new Settings(), question, "", history ?? [], "Dot", "", context with { Ram = 71 }, _ => { },
+            cmd => throw new Exception("Unexpected proposal " + cmd), CancellationToken.None, quotedMessage: quote, onRead: reads.Add);
+        Console.WriteLine(question + " => " + answer);
+        return answer;
+    }
+    var volume = await Ask("what about D drive", "O: (ObsidianVault) is a local fixed NTFS volume. 99.5% free. Top level: 2 folders.");
+    Check(reads.Any(r => r.StartsWith("/drive D")) && volume.Contains("GiB") && !volume.Contains("CPU") && !volume.Contains("ObsidianVault"), "quoted follow-up switches target");
+    var audit = await Ask("audit it", "", [new("1", "You   ", "what is this O drive"), new("2", "Dot", "O: is full.", "answer")]);
+    Check(reads.Any(r => r.StartsWith("/drive O")) && audit.Contains("GiB"), "fresh evidence replaces an earlier guess");
+    var usage = await Ask("now only RAM usage as a percentage", "", [new("1", "You   ", "how busy is the CPU?"), new("2", "Dot", "5%", "answer")]);
+    Check(reads.Contains("/health") && usage.Trim() == "71%", "new metric and exact output format");
+    var rewrite = await Ask("make that uppercase, only the result", "summer rain");
+    Check(reads.Count == 0 && rewrite.Trim() == "SUMMER RAIN", "transform a quoted reply without running a check");
+    var checks = await Ask("Check the CPU percentage and whether Dots.Host is running. Give me both in one line.");
+    Check(reads.Contains("/health") && reads.Contains("/app Dots.Host") &&
+        checks.Contains("5%") && checks.Contains("running", StringComparison.OrdinalIgnoreCase) && !checks.Contains("not running", StringComparison.OrdinalIgnoreCase) && !checks.Contains('\n'), "combine multiple reads");
+    string proposal = "";
+    var reminderAnswer = await Tools.Ask(new Settings(), "Remind me in 12 minutes to call Sam", "", [], "Dot", "", context, _ => { },
+        command => proposal = command, CancellationToken.None);
+    Console.WriteLine(reminderAnswer + " " + proposal);
+    Check(proposal.StartsWith("/in 12 ") && proposal.Contains("Sam"), "action routed to proposal without executing");
+    return;
+}
 string path = Path.Combine(root, "Notes", "meeting.txt");
 string dbFile = Path.Combine(root, "dots.db");
 string backup = "", created = "";
@@ -257,25 +290,6 @@ using (var a = Start())
     var state = a.Handle(new("state"), true);
     Check(state.Scheduled?.Length == 0 && state.Devices.Length == 0 && state.Name == "Birch", "restore invalidates devices and timers, keeps profile");
     Check(state.Memory.Single().Body == "morning tea" && state.Approvals.Length == 0 && state.Tasks.Length > 0, "backup restore");
-}
-using (var drives = new Agent(Path.Combine(root, "drives"), new Settings { Inference = false, Proactive = false }, () => context))
-{
-    var letter = Environment.SystemDirectory[0];
-    async Task<string> ReadAnswer()
-    {
-        drives.Tick();
-        for (int i = 0; i < 100 && drives.Handle(new("state"), true).Status == "Investigating"; i++) await Task.Delay(25);
-        return drives.Handle(new("state"), true).Chat.Last().Body;
-    }
-    drives.Handle(new("send", $"whats this {letter} drive"), true);
-    var identity = await ReadAnswer();
-    Check(identity.StartsWith($"**{letter}:") && identity.Contains("GiB free of") && identity.Contains("GiB used"), "drive identity and measured usage without inference");
-    drives.Handle(new("send", "audit it"), true);
-    drives.Handle(new("send", "unrelated later message"), true);
-    var audit = await ReadAnswer();
-    Check(audit.StartsWith($"**{letter}:") && audit.Contains("top level", StringComparison.OrdinalIgnoreCase), "audit follows the correct turn and adds a root inspection");
-    Check(Tools.DriveReport("audit it", "C: and D:", []) == "Which drive letter should I check?" &&
-        Tools.DriveReport("audit it", "a different topic", [new("1", "Dot", "O: drive")]) == null, "respect ambiguous and unrelated quotes");
 }
 var plannerRoot = Path.Combine(root, "planner");
 var plannerSettings = new Settings { Inference = false, Proactive = false };

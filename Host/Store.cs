@@ -82,7 +82,7 @@ sealed class Store : IDisposable
     {
         string id = Scalar("select parent from messages where job=$p0", job);
         if (id == "" || Find(id) is not { Kind: "chat" } original) return "";
-        return original.Body[..Math.Min(420, original.Body.Length)];
+        return original.Body[..Math.Min(4000, original.Body.Length)];
     }
     public Item[] Chat(string before = "")
     {

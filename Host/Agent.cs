@@ -642,7 +642,11 @@ sealed partial class Agent : IDisposable
             active = job.Id;
             work = new(TimeSpan.FromSeconds(70));
             draft = "";
-            var parent = db.Quote(job.Id);
+            var question = job.Status == "Approved" && cfg.Inference
+                ? db.Rows("kind='task' and status='Completed' and digest=$p0", "question-" + job.Id).SingleOrDefault()
+                : null;
+            var requestId = question?.Id ?? job.Id;
+            var parent = db.Quote(requestId);
             bool first = job.Status == "Queued" && !job.Body.StartsWith('/') && db.Scalar("select id from messages where job=$p0", job.Id) != "";
             db.Atomic(() =>
             {
@@ -658,20 +662,18 @@ sealed partial class Agent : IDisposable
                 kind='chat' and digest not in ('ack','inbox','review','discord')
                 and rowid < (select rowid from entries where id=(select id from messages where job=$p0))
                 order by rowid desc limit 8
-                """, job.Id)
+                """, requestId)
                 .Where(i => !Tools.Sensitive(i.Body)).Reverse().Select(i => i.Display()).ToArray();
             if (Tools.Sensitive(parent)) parent = "";
             var snapshot = context;
             var style = ReplyStyle();
-            var question = job.Status == "Approved" && cfg.Inference
-                ? db.Rows("kind='task' and status='Completed' and digest=$p0", "question-" + job.Id).SingleOrDefault()?.Body
-                : null;
-            _ = Task.Run(() => Execute(job, memory, history, style, question, snapshot, parent, work.Token));
+            _ = Task.Run(() => Execute(job, memory, history, style, question?.Body, snapshot, parent, work.Token));
         }
     }
     async Task Execute(Entry job, string memory, Item[] history, string style, string? question, Context snapshot, string parent, CancellationToken ct)
     {
         string answer, status = "Completed", suggestion = "";
+        var reads = new List<string>();
         bool discordRead = DiscordReads.Command(job.Body) != null || job.Status == "Approved" &&
             Change.Parse(job) is { Kind: "Discord" } actionRead && DiscordReads.Command("/discord " + actionRead.Content) != null;
         bool outlook = job.Digest is "classic-outlook" or "read-Outlook" or "read-Both" || job.Status == "Approved" && Change.Parse(job) is { Kind: "Check", Content: "/outlook" };
@@ -715,9 +717,8 @@ sealed partial class Agent : IDisposable
                 _ when review => await Tools.Services(cfg, ct),
                 _ when watch => await Tools.Ask(cfg, job.Body[8..], memory, [], name, instructions, snapshot, Selected, _ => { }, ct, true),
                 _ when job.Body.StartsWith("Reminder · ") => job.Body,
-                _ when Tools.DriveReport(job.Body, parent, history) is string report => report,
                 _ => await Tools.Ask(cfg, job.Body, memory, history, name, instructions, snapshot,
-                    Selected, command => suggestion = command, ct, progress: Progress, replyStyle: style, quotedMessage: parent)
+                    Selected, command => suggestion = command, ct, progress: Progress, replyStyle: style, quotedMessage: parent, onRead: reads.Add)
             };
             if (suggestion.StartsWith("/discord ") && DiscordReads.Command(suggestion) is string discordQuery)
             {
@@ -730,8 +731,8 @@ sealed partial class Agent : IDisposable
             if (answer.StartsWith("AWAC unavailable") || answer.StartsWith("Inference is off")) status = "Unavailable";
             if (!outlook && question != null && status == "Completed" && !ct.IsCancellationRequested)
             {
-                var summary = await Tools.Explain(question, answer, style, Selected, Progress, ct);
-                if (summary != "") answer = summary + "\n\n" + answer;
+                var summary = await Tools.Explain(question, answer, style, Selected, Progress, ct, parent, history);
+                if (summary != "") answer = summary;
             }
         }
         catch (Exception ex) when (parent != "" && job.Status != "Approved" && ex is System.Text.Json.JsonException or InvalidDataException)
@@ -792,6 +793,10 @@ sealed partial class Agent : IDisposable
                     {
                         if (db.Scalar("select id from entries where kind='plan' and digest=$p0", job.Id) != "") FollowUp(job.Id, answer);
                         else if (status == "Completed" && Change.Parse(job) is { Kind: "Check" } check) LearnCheck(check.Content);
+                    }
+                    else if (status == "Completed")
+                    {
+                        foreach (var read in reads) LearnCheck(read);
                     }
                 });
             }
