@@ -654,7 +654,11 @@ sealed partial class Agent : IDisposable
                 }
             });
             string memory = db.Recall(job.Body);
-            var history = db.Rows("kind='chat' and digest not in ('ack','inbox','review','discord') order by rowid desc limit 9").Skip(1)
+            var history = db.Rows("""
+                kind='chat' and digest not in ('ack','inbox','review','discord')
+                and rowid < (select rowid from entries where id=(select id from messages where job=$p0))
+                order by rowid desc limit 8
+                """, job.Id)
                 .Where(i => !Tools.Sensitive(i.Body)).Reverse().Select(i => i.Display()).ToArray();
             if (Tools.Sensitive(parent)) parent = "";
             var snapshot = context;
@@ -711,6 +715,7 @@ sealed partial class Agent : IDisposable
                 _ when review => await Tools.Services(cfg, ct),
                 _ when watch => await Tools.Ask(cfg, job.Body[8..], memory, [], name, instructions, snapshot, Selected, _ => { }, ct, true),
                 _ when job.Body.StartsWith("Reminder · ") => job.Body,
+                _ when Tools.DriveReport(job.Body, parent, history) is string report => report,
                 _ => await Tools.Ask(cfg, job.Body, memory, history, name, instructions, snapshot,
                     Selected, command => suggestion = command, ct, progress: Progress, replyStyle: style, quotedMessage: parent)
             };

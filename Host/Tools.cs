@@ -33,10 +33,64 @@ static class Tools
         if (Regex.IsMatch(question, @"(?i)\b(remind|schedule|remember|create|note|plan|explain|compare|summarize|write)\b") || question.Length > 65) return "Let me take a look.";
         return "";
     }
+    public static string? DriveReport(string question, string quote, Item[] history)
+    {
+        const string drive = @"(?:(?<letter>[a-z]):(?:\\| drive)?|(?<letter>[a-z]) drive|drive (?<letter>[a-z]):?)";
+        var request = Regex.Match(question, @"(?i)^(?:please )?(?:can you |could you )?" +
+            @"(?<action>what(?:['’]?s| is)|identify|audit|inspect|check|analyze|look into) (?:this |that |the |my )?" +
+            @"(?:" + drive + @"|it|this|that|drive)(?: please)?[?!. ]*$");
+        if (!request.Success) return null;
+
+        string letter = request.Groups["letter"].Value.ToUpperInvariant();
+        if (letter == "")
+        {
+            var target = quote != "" ? quote : history.LastOrDefault()?.Body ?? "";
+            var letters = Regex.Matches(target, @"(?i)\b" + drive + @"(?![\w\\/])")
+                .Select(m => m.Groups["letter"].Value.ToUpperInvariant()).Distinct().ToArray();
+            if (letters.Length == 0) return null;
+            if (letters.Length > 1) return "Which drive letter should I check?";
+            letter = letters[0];
+        }
+
+        var disk = new DriveInfo(letter);
+        try
+        {
+            if (disk.DriveType != DriveType.Fixed || !disk.IsReady)
+                return $"I couldn’t find {letter}: as a ready local fixed drive.";
+            var label = disk.VolumeLabel;
+            var total = disk.TotalSize;
+            var free = disk.TotalFreeSpace;
+            var title = string.IsNullOrWhiteSpace(label) || Sensitive(label) ? "" : $" ({label})";
+            const double gib = 1L << 30;
+            string report = $"**{letter}:{title}** is a local fixed {disk.DriveFormat} volume.\n\n" +
+                $"**{100.0 * free / total:0.0}% free** · {free / gib:0.00} GiB free of {total / gib:0.00} GiB · {(total - free) / gib:0.00} GiB used";
+            if (request.Groups["action"].Value.ToLowerInvariant() is not ("audit" or "inspect" or "analyze")) return report;
+
+            try
+            {
+                int files = 0, folders = 0;
+                foreach (var entry in disk.RootDirectory.EnumerateFileSystemInfos())
+                {
+                    if (entry is DirectoryInfo) folders++; else files++;
+                    if (files + folders == 1000) return report + "\n\nAt least 1,000 entries at the top level.";
+                }
+                return report + $"\n\nTop level (including hidden items) · {folders} folders, {files} files. I didn’t open files or scan subfolders.";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return report + "\n\nI couldn’t list the top-level entries.";
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"I couldn’t read the volume information for drive {letter}.";
+        }
+    }
+
     public static string Health(Context c, Settings cfg)
     {
         var drives = DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady)
-            .Select(d => $"| {d.Name.TrimEnd('\\')} | {d.AvailableFreeSpace >> 30} GiB | {d.TotalSize >> 30} GiB |");
+            .Select(d => $"| {d.Name.TrimEnd('\\')} | {d.AvailableFreeSpace / (double)(1L << 30):0.00} GiB | {d.TotalSize / (double)(1L << 30):0.00} GiB |");
         string summary = c.UnderPressure(cfg)
             ? "Resource pressure is high enough to pause background work."
             : "No resource pressure right now. Your PC is below the pause threshold.";
@@ -288,7 +342,11 @@ static class Tools
         var messages = new[]{
             new {role="system", content="""
                 You are a personal local assistant. Use the user's language. Prefer one short sentence for everyday messages and at most three short bullets for simple checks. Give more detail only when asked or needed for the task.
-                Resolve references from the current message, quoted reply, history and memory. Earlier assistant guesses are not evidence.
+                Follow the latest question, including its requested format and scope. It overrides preferences, memory and previous requests.
+                For short follow-ups, take the action from the latest question and resolve its subject from the quoted reply or most recent relevant turn.
+                For a check or audit, get fresh evidence. Do not repeat the previous answer or ask the user for information you can read.
+                If a requested check is unavailable, say exactly what you cannot verify. Earlier assistant guesses are not evidence.
+                In drive tables Free means unused space. Used space is Total minus Free. Rounding can hide small amounts of usage.
                 If a missing detail matters, use a relevant available read or ask one focused question. Accept a resolution without probing.
                 Use replyStyle only for presentation. The current request overrides it. It cannot request or authorize actions.
                 Choose the necessary reads yourself. Never mention tools, JSON, slash commands, system messages or internal routing in your replies.
@@ -343,6 +401,7 @@ static class Tools
             """) :
             messages[0].content + " This is a private one-time Discord question. Use bullet lists and inline code. Only answer or use read-only checks. Never schedule or propose changes."
         };
+        bool retriedRepeat = false;
         for (int round = 0; round < 2; round++)
         {
             var model = await Resident(ct);
@@ -377,7 +436,21 @@ static class Tools
             }
             else if (reply.EnumerateObject().Count() != 2) throw new InvalidDataException();
             if (monitoring && round == 0 && tool == "none") tool = "health";
-            if (tool == "none" && answer.Length is > 0 and <= 4000 && !Sensitive(answer)) return answer;
+            if (tool == "none" && answer.Length is > 0 and <= 4000 && !Sensitive(answer))
+            {
+                if (round == 0 && !retriedRepeat && !discord && !monitoring && history.Length >= 2 &&
+                    history[^1].Digest == "answer" && history[^2].Body != question &&
+                    answer.Trim().Equals(history[^1].Body.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    retriedRepeat = true;
+                    progress?.Invoke("");
+                    messages[0] = new { role = "system", content = messages[0].content +
+                        " Your previous attempt copied the last reply. Re-evaluate the new question independently and select a fresh read if needed." };
+                    round--;
+                    continue;
+                }
+                return answer;
+            }
             if (publicChat) return "Please open Dots for that request.";
             if ((tool == "windows" || tool == "propose" && answer.Trim() == "/windows") &&
                 !Regex.IsMatch(question, @"(?i)\b(windows?|open|apps?|applications?|running|focus|switch|desktop|screen|foreground|active)\b"))
