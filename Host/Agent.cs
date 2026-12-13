@@ -181,7 +181,7 @@ sealed partial class Agent : IDisposable
                 acknowledge = null;
                 ct.ThrowIfCancellationRequested();
             }
-            if (query != null)
+            if (query != null && (!cfg.Inference || await Tools.RequestsDiscordRead(question, conversation?.Quote ?? "", ct)))
             {
                 await Confirm("I’ll check Discord now.");
                 return await ReadDiscord(query, ct, linksOnly: !direct, questionId: questionId);
@@ -653,7 +653,7 @@ sealed partial class Agent : IDisposable
                 db.Move(job, "Investigating");
                 if (first && cfg.Inference)
                 {
-                    string ack = Tools.Acknowledge(job.Body);
+                    string ack = DiscordReads.Command(job.Body) == null ? Tools.Acknowledge(job.Body) : "";
                     if (ack != "") db.Add("chat", name, ack, digest: "ack");
                 }
             });
@@ -674,7 +674,8 @@ sealed partial class Agent : IDisposable
     {
         string answer, status = "Completed", suggestion = "";
         var reads = new List<string>();
-        bool discordRead = DiscordReads.Command(job.Body) != null || job.Status == "Approved" &&
+        var command = job.Status == "Approved" ? null : DiscordReads.Command(job.Body);
+        bool discordRead = job.Status == "Approved" &&
             Change.Parse(job) is { Kind: "Discord" } actionRead && DiscordReads.Command("/discord " + actionRead.Content) != null;
         bool outlook = job.Digest is "classic-outlook" or "read-Outlook" or "read-Both" || job.Status == "Approved" && Change.Parse(job) is { Kind: "Check", Content: "/outlook" };
         string ReadPhone()
@@ -688,6 +689,8 @@ sealed partial class Agent : IDisposable
         try
         {
             ct.ThrowIfCancellationRequested();
+            if (!watch && command != null)
+                discordRead = !cfg.Inference || await Tools.RequestsDiscordRead(job.Body, parent, ct);
             answer = job.Body switch
             {
                 _ when job.Digest == "classic-outlook" => await Inbox.Outlook(ct) ?? "I couldn’t reach classic Outlook.",
@@ -713,13 +716,18 @@ sealed partial class Agent : IDisposable
                     { Kind: "Discord" } action => await DiscordChannel.Run(root, action, job.Id, ct),
                     _ => throw new InvalidDataException()
                 },
-                _ when !watch && DiscordReads.Command(job.Body) is string command => await ReadDiscord(command, ct),
+                _ when discordRead && command != null => await ReadDiscord(command, ct),
                 _ when review => await Tools.Services(cfg, ct),
                 _ when watch => await Tools.Ask(cfg, job.Body[8..], memory, [], name, instructions, snapshot, Selected, _ => { }, ct, true),
                 _ when job.Body.StartsWith("Reminder · ") => job.Body,
                 _ => await Tools.Ask(cfg, job.Body, memory, history, name, instructions, snapshot,
                     Selected, command => suggestion = command, ct, progress: Progress, replyStyle: style, quotedMessage: parent, onRead: reads.Add)
             };
+            if (command != null && !discordRead && suggestion.StartsWith("/discord "))
+            {
+                suggestion = "";
+                answer = "Did you want me to look something up on Discord?";
+            }
             if (suggestion.StartsWith("/discord ") && DiscordReads.Command(suggestion) is string discordQuery)
             {
                 suggestion = "";

@@ -56,6 +56,25 @@ if (args.Contains("--live-chat"))
         command => proposal = command, CancellationToken.None);
     Console.WriteLine(reminderAnswer + " " + proposal);
     Check(proposal.StartsWith("/in 12 ") && proposal.Contains("Sam"), "action routed to proposal without executing");
+    using (var agent = new Agent(root, new Settings { Proactive = false }, () => context))
+    {
+        var queries = new List<string>();
+        agent.RegisterReader(default, (command, _, _, _) => { queries.Add(command); return Task.FromResult("read complete"); });
+        var chat = new DiscordConversation("discord:test", "", (_, _) => Task.FromResult<Item[]>([
+            new("1", "Dots", "Did the application restart successfully?")]));
+        int acknowledgements = 0;
+        var reply = await agent.DiscordReply("Im developing something so you can ignore .NET failures as normal", false, default,
+            conversation: chat, acknowledge: _ => { acknowledgements++; return Task.CompletedTask; });
+        Console.WriteLine(reply);
+        Check(queries.Count == 0 && acknowledgements == 0 && reply != null && reply.Contains(".NET"), "context updates stay conversational");
+        Check(!await Tools.RequestsDiscordRead("I already looked at the images in #ops yesterday", "", default) &&
+            !await Tools.RequestsDiscordRead("What does this error mean?", "Dots: disk quota exceeded", default),
+            "past activity and explanations do not trigger searches");
+        await agent.DiscordReply("can you check for failures in #ops?", false, default, conversation: chat);
+        await agent.DiscordReply("anything new?", false, default, conversation: chat);
+        Check(queries.SequenceEqual(["alerts #ops", "catchup"]), "real requests still reach scoped Discord reads");
+    }
+    Directory.Delete(root, true);
     return;
 }
 string path = Path.Combine(root, "Notes", "meeting.txt");
