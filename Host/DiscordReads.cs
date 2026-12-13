@@ -337,7 +337,7 @@ static class DiscordReads
         {
             if (since != null && (m.Timestamp <= since || m.Timestamp > until)) return;
             if (since != null && m.Author.Id == owner && m.Channel.Id == DiscordBot.AgentChannel &&
-                Command(m.Content, true)?.StartsWith("catchup") == true) return;
+                (!scoped || Command(m.Content, true)?.StartsWith("catchup") == true)) return;
             if (m.Id == questionId && m.Id != messageId) return;
             if (m.Author.Id == self && messageId == 0 && !indexed) return;
             var poll = (m as IUserMessage)?.Poll;
@@ -394,6 +394,7 @@ static class DiscordReads
             if (linksOnly && action == "polls" && poll is { } current)
                 excerpt = current.Results is { } results ? $"{results.AnswerCounts.Sum(a => (long)a.Count)} votes · {(results.IsFinalized ? "final" : "in progress")}" : "Poll · results unavailable";
             if (linksOnly && action is not ("reactions" or "polls")) excerpt = PublicDetail(excerpt, incident, recovery);
+            if (since.HasValue && linksOnly && excerpt == "Message") excerpt = "New conversation";
             if (!linksOnly)
             {
                 var source = Regex.Replace($"{m.Author.Username} · #{m.Channel.Name}", @"[\r\n\x60<>@*\[\]]", "");
@@ -498,9 +499,6 @@ static class DiscordReads
             scope = count == selected.Length && limitedRooms == 0 ? "" :
                 $"\nPartial scan · {count}/{selected.Length} channels checked" + (limitedRooms > 0 ? $" · {limitedRooms} limited to 100 messages" : "");
             if (hits.Count == 0) return (action == "timed-alerts" ? $"No alerts {period}." : $"Nothing new {period}.") + scope;
-            // Only pair notices for the same monitor in the same channel.
-            var seen = new HashSet<string>();
-            hits = hits.OrderByDescending(x => x.time).Where(x => x.monitor == null || seen.Add(x.monitor)).ToList();
         }
         if (hits.Count == 0 && linked && !indexed)
             return action switch
@@ -517,7 +515,11 @@ static class DiscordReads
         if (action is "catchup" or "timed-alerts")
         {
             headline = $"**Updates {period}**";
-            shown = recent.DistinctBy(x => x.monitor ?? x.excerpt).Take(3);
+            // Pick the newest state of each monitor before prioritizing incidents.
+            var updates = recent.DistinctBy(x => x.monitor ?? x.excerpt)
+                .OrderByDescending(x => x.incident || x.recovery).ToArray();
+            shown = updates.Take(3);
+            if (updates.Length > 3) headline += $" · 3 of {updates.Length} topics";
         }
         if (action == "summary")
         {
@@ -554,7 +556,6 @@ static class DiscordReads
             string label = repeats > 1 ? $"{repeats} messages · latest " : "";
             var prefix = linksOnly ? $"**{++number}.** " : "";
             if (action == "context" && x.url.EndsWith("/" + messageId, StringComparison.Ordinal)) prefix += "**Original** · ";
-
             var stamp = since.HasValue && x.time.LocalDateTime.Date == until.LocalDateTime.Date
                 ? x.time.LocalDateTime.ToString("HH:mm") : x.time.LocalDateTime.ToString("MMM d, HH:mm");
             string row = $"\n\n{prefix}{x.excerpt}\n{label}{stamp}\nRefrence: {x.url}";
