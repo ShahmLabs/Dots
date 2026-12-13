@@ -469,6 +469,12 @@ Check(DiscordReads.Command("can you check #system-alerts and summarise?") == "su
     DiscordReads.Command("search #alerts for outage", true) == "search #alerts outage" &&
     DiscordReads.Command("pins #news", true) == "pins #news" && DiscordReads.Command("/discord poll files|one|two") == null &&
     DiscordReads.Command("delete #alerts", true) == null, "scope Discord reads and keep writes separate");
+const string threadUrl = "https://discord.com/channels/123456789012345678/123456789012345678";
+Check(DiscordReads.Command("archived posts #support", true) == "archived #support" &&
+    DiscordReads.Command("list active threads in #ops", true) == "threads #ops" &&
+    DiscordReads.Command("search " + threadUrl + " for outage", true) == "search #123456789012345678/123456789012345678 outage" &&
+    DiscordReads.Command("search " + threadUrl + " #ops for outage", true) == null,
+    "scope forum and archived thread queries without widening mixed searches");
 Check(DiscordBot.PublicReply(1,2,3,"text") == "Refrence: https://discord.com/channels/1/2/3\ntext" &&
     DiscordReads.PublicDetail("Kuma private details status code 502",true,false) == "Kuma · Possible incident · HTTP 502",
     "public replies reference sources without copying message content");

@@ -35,14 +35,18 @@ static class DiscordReads
         var search = Regex.Match(text, @"(?i)^(?:can you |please )?(?:discord )?(?:search|find) (?:discord for )?(.{1,350})$");
         if (search.Success)
         {
-            var term = Regex.Replace(search.Groups[1].Value, Room, "").Trim('?', '"', ' ');
+            if (link.Groups[3].Success || link.Success && (mentions.Count != 0 || link.NextMatch().Success)) return null;
+            var term = Regex.Replace(Regex.Replace(search.Groups[1].Value, Link, ""), Room, "").Trim('?', '"', ' ');
             term = Regex.Replace(term, @"(?i)^for | in$", "").Trim();
-            if (term.Length is 0 or > 300 || term.StartsWith('#') || link.Success) return null;
+            if (term.Length is 0 or > 300 || term.StartsWith('#')) return null;
             return "search" + scope + " " + NormalizeFilters(term);
         }
         text = Regex.Replace(text, Room, "").Trim();
         if (Regex.IsMatch(text, @"(?i)\b(send|post|delete|edit|react|create|pin|unpin|schedule|monitor|watch|remind|save|ban|kick|rename|move|remove|mute|lock|archive)\b")) return null;
-        if (Regex.IsMatch(text, @"(?i)\barchived threads\b")) return "archived" + scope;
+        if (!link.Groups[3].Success && Regex.IsMatch(text, @"(?i)\barchived (?:threads|(?:forum )?posts)\b")) return "archived" + scope;
+        if (targeted && !link.Groups[3].Success && Regex.IsMatch(Regex.Replace(text, Link, "").Trim(),
+            @"(?i)^(?:(?:can you |please )?(?:list|show|check)(?: me)? )?(?:active )?(?:threads|forum posts)(?: in| for)?[?.! ]*$"))
+            return "threads" + scope;
         if (!targeted && Regex.IsMatch(text, @"(?i)^(?:(?:check|verify) )?(?:discord )?(?:coverage|channel access|server access)[?.! ]*$")) return "coverage";
         var simple = Regex.Match(text, @"(?i)^(?:(?:can you |please )?(?:list|show|check|what are)(?: me)? )?(?:(?:the|my|our|discord|server|all|active|upcoming) )*(channels|threads|roles|emojis?|stickers|events|forums|voice|permissions|server|help)[?!. ]*$");
         if (simple.Success && !targeted) return simple.Groups[1].Value.ToLowerInvariant();
@@ -145,7 +149,7 @@ static class DiscordReads
             case "forums": return List("Forums", guild.ForumChannels.Where(c => guild.CurrentUser.GetPermissions(c).ViewChannel).Select(c => c.Name));
             case "voice": return List("Voice channels", guild.VoiceChannels.Where(c => guild.CurrentUser.GetPermissions(c).ViewChannel).Select(c => c.Name));
             case "events": return List("Events", (await guild.GetEventsAsync(new RequestOptions { CancelToken = ct })).OrderBy(e => e.StartTime).Select(e => $"{e.Name} · {e.StartTime.LocalDateTime:g}"));
-            case "threads": return List("Active threads", rooms.OfType<SocketThreadChannel>().Select(r => $"[{r.Name}](https://discord.com/channels/{guild.Id}/{r.Id})"));
+            case "threads" when parts.Length == 1: return List("Active threads", rooms.OfType<SocketThreadChannel>().Select(r => $"[{r.Name}](https://discord.com/channels/{guild.Id}/{r.Id})"));
             case "channels": return List("Readable channels and threads", rooms.Select(r => $"[#{r.Name}](https://discord.com/channels/{guild.Id}/{r.Id})"));
             case "help": return Help;
         }
@@ -160,6 +164,25 @@ static class DiscordReads
             if (target.Length > 1 && target[0] != guild.Id.ToString()) return "That link belongs to another server.";
             if (linked && (target.Length != 3 || !ulong.TryParse(target[2], out messageId))) return "Please send a valid Discord message link.";
             string key = target.Length > 1 ? target[1] : target[0];
+            if (action is "threads" or "archived")
+            {
+                var parents = rooms.Where(r => r is not (SocketThreadChannel or SocketVoiceChannel)).Cast<SocketGuildChannel>()
+                    .Concat(guild.ForumChannels.Where(f => guild.CurrentUser.GetPermissions(f) is { ViewChannel: true, ReadMessageHistory: true }))
+                    .Where(r => ulong.TryParse(key, out var id) ? r.Id == id : r.Name.Equals(key, StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (parents.Length != 1 || parents[0] is not IThreadContainerChannel parent)
+                    return "Use one readable text channel or forum. Try a channel mention or link.";
+                var opts = new RequestOptions { CancelToken = ct };
+                if (action == "threads")
+                {
+                    return List("Active threads", rooms.OfType<SocketThreadChannel>().Where(t => t.ParentChannel?.Id == parents[0].Id)
+                        .Select(t => $"[{t.Name}](https://discord.com/channels/{guild.Id}/{t.Id})"));
+                }
+                var archived = await parent.GetPublicArchivedThreadsAsync(30, null, opts);
+                IEnumerable<IThreadChannel> threads = archived;
+                if (parents[0] is SocketTextChannel)
+                    threads = threads.Concat(await parent.GetJoinedPrivateArchivedThreadsAsync(30, null, opts));
+                return List("Recent archived threads", threads.Select(t => $"[{t.Name}](https://discord.com/channels/{guild.Id}/{t.Id})"));
+            }
             var matches = new List<ITextChannel>();
             foreach (var channel in key.Split(','))
             {
@@ -184,15 +207,7 @@ static class DiscordReads
             var p = guild.CurrentUser.GetPermissions(target);
             return $"Read history ✓ · React {(p.AddReactions ? "✓" : "–")} · Manage messages {(p.ManageMessages ? "✓" : "–")} · Manage channels {(p.ManageChannel ? "✓" : "–")}. I only post in #agent.";
         }
-        if (action == "archived")
-        {
-            if (!scoped || selected.Length != 1 || selected[0] is not SocketTextChannel parent || parent is SocketThreadChannel)
-                return "Use archived threads #channel with one parent text channel.";
-            var opts = new RequestOptions { CancelToken = ct };
-            var archived = await parent.GetPublicArchivedThreadsAsync(30, null, opts);
-            var joined = await parent.GetJoinedPrivateArchivedThreadsAsync(30, null, opts);
-            return List("Recent archived threads", archived.Concat(joined).Select(t => $"[{t.Name}](https://discord.com/channels/{guild.Id}/{t.Id})"));
-        }
+        if (action == "archived") return "Use archived threads #channel with one text channel or forum.";
         bool indexed = action.StartsWith("history-") || action is "search" or "replies";
         string scope = "";
         var hits = new List<(DateTimeOffset time, string url, string excerpt, bool incident, bool recovery, int files, bool poll)>();
@@ -411,7 +426,7 @@ static class DiscordReads
         • search from:me after:2026-01-01 page:2
         • messages from @someone, mentions:me, replies to a message link
         • summarize #channel yesterday, before:YYYY-MM-DD, on:YYYY-MM-DD
-        • channels, threads, archived threads #channel, forums, voice, permissions #channel
+        • channels, threads #channel, archived posts #forum, forums, voice, permissions #channel
         • server, coverage, roles, events, emojis, stickers
         • Paste a message link or ask for context around it.
         • Reply to a public search with next page or previous page.
