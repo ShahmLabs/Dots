@@ -344,6 +344,16 @@ using (var agent = Planner())
         DiscordReads.Command("/discord preview send hello") == null && DiscordReads.Command("/discord coverage") == "coverage",
         "private previews use public formatting and accept reads only");
     const string messageUrl = "https://discord.com/channels/123456789012345678/123456789012345678/123456789012345678";
+    Check(await agent.DiscordReply("<#123456789012345678> summarise the last message?", false, default, 42) ==
+            "latest-summary #123456789012345678|True|skip:42" &&
+        DiscordReads.Command("summarize the newest post in #wud-alerts", true) == "latest-summary #wud-alerts" &&
+        DiscordReads.Command(DiscordBot.Contextualize("read the latest message", 123456789012345678), true) == "latest #123456789012345678" &&
+        DiscordReads.Command("summarize the last message in #ops yesterday", true) == "history-latest-summary #ops yesterday" &&
+        DiscordReads.Command("summarise " + messageUrl, true) == "summarize-message 123456789012345678/123456789012345678/123456789012345678" &&
+        DiscordReads.Command("post the last message in #ops", true) == null &&
+        DiscordReads.UpdateSummary("Docker Updates Available example-app · Image update abc → def Status: Update available") ==
+            "WUD reported a Docker image update for `example-app`.",
+        "single-message summaries keep one target and render the WUD update without a channel recap");
     var secondUrl = messageUrl[..^1] + "9";
     var report = $"Refrence: {messageUrl[..^1]}0\nResults\nRefrence: {messageUrl}\nRefrence: {secondUrl}";
     Check(DiscordReads.FollowUp("reactions?", messageUrl, null) == "reactions " + messageUrl &&

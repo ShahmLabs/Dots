@@ -6,6 +6,8 @@ static class DiscordReads
 {
     const string Link = @"https://(?:(?:ptb|canary)\.)?discord\.com/channels/(\d{17,20})/(\d{17,20})(?:/(\d{17,20}))?\b";
     const string Room = @"<#(\d{17,20})>|(?<!\w)#([\w-]+)";
+    internal static bool Latest(string text) => Regex.IsMatch(text,
+        @"(?i)\b(?:last|latest|newest|most recent)\s+(?:message|msg|post|notification)\b");
     public static bool Sensitive(string text) => Tools.Sensitive(Regex.Replace(text, Link, " "));
     internal static bool IsWrite(string verb) => verb.ToLowerInvariant() is
         "send" or "react" or "unreact" or "poll" or "reply" or "edit" or "delete" or "pin" or "unpin" or "endpoll";
@@ -67,7 +69,9 @@ static class DiscordReads
             return "search" + scope + " " + NormalizeFilters(term);
         }
         text = Regex.Replace(text, Room, "").Trim();
-        if (Regex.IsMatch(text, @"(?i)\b(send|post|delete|edit|react|create|pin|unpin|schedule|monitor|watch|remind|save|ban|kick|rename|move|remove|mute|lock|archive)\b")) return null;
+        bool latest = Latest(text);
+        if (Regex.IsMatch(text, @"(?i)\b(send|delete|edit|react|create|pin|unpin|schedule|monitor|watch|remind|save|ban|kick|rename|move|remove|mute|lock|archive)\b") ||
+            Regex.IsMatch(text, @"(?i)\bpost\b") && !Regex.IsMatch(text, @"(?i)\b(?:last|latest|newest|most recent) post\b")) return null;
         var listPage = Regex.Match(text, @"(?i)(?<!\S)page:\S+");
         var listText = listPage.Success ? text.Remove(listPage.Index, listPage.Length).Trim() : text;
         string Paged(string command) => listPage.Success ? command + " " + listPage.Value.ToLowerInvariant() : command;
@@ -110,10 +114,15 @@ static class DiscordReads
             }
             if (Regex.IsMatch(text, @"(?i)\b(context|around|surrounding)\b")) return "context " + target;
             if (filter is "reactions" or "polls") return filter + " " + target;
-            return "message " + target;
+            return (summary ? "summarize-message " : "message ") + target;
         }
         var filters = Regex.Matches(NormalizeFilters(text), @"(?i)(?<!\S)(?:(?:from|mentions|replies|after|before|on|pinned|page):\S+|today|yesterday)\b>?")
             .Select(m => m.Value.TrimEnd('?', '.', '!')).ToArray();
+        if (latest && filter == "")
+        {
+            string mode = summary ? "latest-summary" : "latest";
+            return filters.Length == 0 ? mode + scope : "history-" + mode + scope + " " + string.Join(" ", filters);
+        }
         bool alerts = Regex.IsMatch(text, @"(?i)\b(alerts?|incidents?|outages?|errors?|failures?|problems?)\b");
         if (filters.Length > 0 && (targeted || explicitCommand || summary || alerts || filter != "" || text == filters[0] ||
             Regex.IsMatch(text, @"(?i)\b(messages|posts|discord)\b")))
@@ -232,7 +241,7 @@ static class DiscordReads
         }
         ulong messageId = 0;
         ITextChannel[] selected = rooms;
-        bool linked = action is "message" or "replies" or "context" ||
+        bool linked = action is "message" or "summarize-message" or "replies" or "context" ||
             action is "reactions" or "polls" && parts.Length > 1 && !parts[1].StartsWith('#');
         bool scoped = parts.Length > 1 && (parts[1].StartsWith('#') || linked);
         if (scoped)
@@ -301,6 +310,9 @@ static class DiscordReads
             return $"Read history ✓ · React {(p.AddReactions ? "✓" : "–")} · Manage messages {(p.ManageMessages ? "✓" : "–")} · Manage channels {(p.ManageChannel ? "✓" : "–")}. I only post in #agent.";
         }
         if (action == "archived") return "Use archived threads #channel with one text channel or forum.";
+        bool latest = action is "latest" or "latest-summary" or "history-latest" or "history-latest-summary";
+        if (latest && (!scoped || selected.Length != 1)) return "Which channel should I check? Mention one channel or paste its link.";
+        bool summarizeOne = action is "latest-summary" or "history-latest-summary" or "summarize-message";
         var until = questionId == 0 ? DateTimeOffset.UtcNow : SnowflakeUtils.FromSnowflake(questionId);
         DateTimeOffset? since = null;
         string period = "";
@@ -339,7 +351,7 @@ static class DiscordReads
             if (since != null && m.Author.Id == owner && m.Channel.Id == DiscordBot.AgentChannel &&
                 (!scoped || Command(m.Content, true)?.StartsWith("catchup") == true)) return;
             if (m.Id == questionId && m.Id != messageId) return;
-            if (m.Author.Id == self && messageId == 0 && !indexed) return;
+            if (m.Author.Id == self && messageId == 0 && !indexed && !latest) return;
             var poll = (m as IUserMessage)?.Poll;
             var parts = DiscordBot.Parts(m).ToArray();
             var files = parts.SelectMany(p => p.Attachments).Where(a => !a.Ephemeral &&
@@ -393,14 +405,15 @@ static class DiscordReads
             if (linksOnly && action == "reactions") excerpt = $"{m.Reactions.Sum(r => r.Value.ReactionCount)} reactions";
             if (linksOnly && action == "polls" && poll is { } current)
                 excerpt = current.Results is { } results ? $"{results.AnswerCounts.Sum(a => (long)a.Count)} votes · {(results.IsFinalized ? "final" : "in progress")}" : "Poll · results unavailable";
-            if (linksOnly && action is not ("reactions" or "polls")) excerpt = PublicDetail(excerpt, incident, recovery);
+            if (linksOnly && summarizeOne && UpdateSummary(excerpt) is string update) excerpt = update;
+            else if (linksOnly && action is not ("reactions" or "polls")) excerpt = PublicDetail(excerpt, incident, recovery);
             if (since.HasValue && linksOnly && excerpt == "Message") excerpt = "New conversation";
-            if (!linksOnly)
+            if (!linksOnly && !summarizeOne)
             {
                 var source = Regex.Replace($"{m.Author.Username} · #{m.Channel.Name}", @"[\r\n\x60<>@*\[\]]", "");
                 if (!Tools.Sensitive(source)) excerpt = source + " · " + excerpt;
             }
-            int max = action == "message" ? 1400 : 180;
+            int max = latest || summarizeOne || action == "message" ? 1400 : 180;
             if (excerpt.Length > max) excerpt = excerpt[..max] + "…";
             lock (hits) hits.Add((m.Timestamp, $"https://discord.com/channels/{guild.Id}/{m.Channel.Id}/{m.Id}", excerpt, incident, recovery, files.Length, poll != null, monitor == null ? null : $"{m.Channel.Id}/{monitor}"));
         }
@@ -412,7 +425,7 @@ static class DiscordReads
         {
             var term = action == "replies" ? $"reply:{messageId} {parts.ElementAtOrDefault(2)}" : scoped ? parts[2] : command[(action.Length + 1)..];
             if (action.StartsWith("history-")) action = action[8..];
-            var query = DiscordSearch.Parse(term, owner, action is "search" or "replies" or "reactions" or "pins" ? 5 : 25, out int page);
+            var query = DiscordSearch.Parse(term, owner, latest ? 1 : action is "search" or "replies" or "reactions" or "pins" ? 5 : 25, out int page);
             if (query == null) return "Check the search filters. Use a user mention, a valid page and dates like before:2026-12-01.";
             if (scoped) query.ChannelIds = selected.Select(c => c.Id).ToArray();
             if (action == "pins") query.IsPinned = true;
@@ -454,7 +467,11 @@ static class DiscordReads
                         lock (verified) verified.Add(room.Id);
                         return;
                     }
-                    if (action == "context")
+                    if (latest)
+                        messages = questionId == 0
+                            ? await room.GetMessagesAsync(1, options: options).FlattenAsync()
+                            : await room.GetMessagesAsync(questionId, Direction.Before, 1, options: options).FlattenAsync();
+                    else if (action == "context")
                         messages = await room.GetMessagesAsync(messageId, Direction.Around, 5, options: options).FlattenAsync();
                     else if (messageId != 0)
                     {
@@ -499,6 +516,19 @@ static class DiscordReads
             scope = count == selected.Length && limitedRooms == 0 ? "" :
                 $"\nPartial scan · {count}/{selected.Length} channels checked" + (limitedRooms > 0 ? $" · {limitedRooms} limited to 100 messages" : "");
             if (hits.Count == 0) return (action == "timed-alerts" ? $"No alerts {period}." : $"Nothing new {period}.") + scope;
+        }
+        if (latest || summarizeOne)
+        {
+            if (hits.Count == 0) return "I couldn’t read that message. It may be missing, private or filtered.";
+            var item = hits.MaxBy(x => x.time);
+            var answer = item.excerpt;
+            if (summarizeOne && !linksOnly)
+            {
+                var brief = UpdateSummary(answer) ?? await Tools.Explain("Summarize this one Discord message in a short sentence.", answer, "", _ => { }, _ => { }, ct);
+                if (brief != "") answer = brief;
+            }
+            if (linksOnly && answer == "Message") answer = "Use `/dots` for a private summary of this message.";
+            return $"{answer}\n{item.time.LocalDateTime:MMM d, HH:mm}\nRefrence: {item.url}";
         }
         if (hits.Count == 0 && linked && !indexed)
             return action switch
@@ -563,6 +593,12 @@ static class DiscordReads
             result += row;
         }
         return result;
+    }
+
+    internal static string? UpdateSummary(string text)
+    {
+        var update = Regex.Match(text, @"(?i)\bDocker Updates? Available\s+([a-z0-9][a-z0-9.-]{0,62})\s+·\s+Image update\b");
+        return update.Success ? $"WUD reported a Docker image update for `{update.Groups[1].Value}`." : null;
     }
 
     internal static string PublicDetail(string body, bool incident, bool recovery)

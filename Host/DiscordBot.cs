@@ -15,8 +15,9 @@ static class DiscordBot
 
     internal static string Contextualize(string text, ulong channel)
     {
-        if (text.Contains("<#") || text.Contains("discord.com/channels/")) return text;
-        return Regex.Replace(text, @"(?i)\b(?:this (?:channel|thread|chat)|in here)\b", $"<#{channel}>");
+        if (text.Contains('#') || text.Contains("discord.com/channels/")) return text;
+        var scoped = Regex.Replace(text, @"(?i)\b(?:this (?:channel|thread|chat)|in here)\b", $"<#{channel}>");
+        return scoped == text && DiscordReads.Latest(text) && DiscordReads.Command(text, true) != null ? $"{text} <#{channel}>" : scoped;
     }
 
     public static bool Accept(ulong owner, ulong guild, ulong author, ulong sourceGuild, bool bot)
@@ -296,7 +297,7 @@ static class DiscordBot
                 question = resolved ?? question;
             }
             if (!action && reference != null && !replying && Regex.IsMatch(question, @"(?i)\b(this|that|summari[sz]e|explain|check|read)\b") &&
-                !question.Contains("<#") && !question.Contains("discord.com/channels/"))
+                !question.Contains('#') && !question.Contains("discord.com/channels/"))
                 question += $" https://discord.com/channels/{guildId}/{room.Id}/{reference.Id}";
             if (replying && DiscordSearch.PageRequest(question))
             {
