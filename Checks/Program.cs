@@ -320,11 +320,19 @@ using (var agent = Planner())
         agent.Handle(new("state"), true).Chat.Length == countBefore, "private slash answers stay out of chat");
     agent.RegisterReader(default, (command, _, linksOnly, questionId) =>
         Task.FromResult($"{command}|{linksOnly}" + (questionId == 0 ? "" : $"|skip:{questionId}")));
-    Check(await agent.DiscordReply("anything new?", false, default, 42) == "summary|True|skip:42" &&
-        await agent.DiscordReply("what’s new in #ops?", true, default) == "summary #ops|False" &&
+    Check(await agent.DiscordReply("anything new?", false, default, 42) == "catchup|True|skip:42" &&
+        await agent.DiscordReply("what’s new in #ops?", true, default) == "catchup #ops|False" &&
+        DiscordReads.Command("what did I miss in the last 2 hours?", true) == "catchup 120" &&
+        DiscordReads.Command("anything new in #ops in the last 15 minutes?", true) == "catchup #ops 15" &&
+        DiscordReads.Command("alerts in the last hour", true) == "timed-alerts 60" &&
         DiscordReads.Command("any updates today?", true) == "history-summary today" &&
         DiscordReads.Command("anything new?") == null && DiscordReads.Command("any updates on my laptop?", true) == null,
         "Discord catch-ups use live reads and pass the triggering message ID without hijacking unrelated questions");
+    Check(DiscordReads.MonitorKey("Kuma | Down | Ollama | API Availability\nError 502") ==
+            DiscordReads.MonitorKey("Kuma | Up | Ollama | API Availability\nRecovery") &&
+        DiscordReads.MonitorKey("Kuma | Up | Ollama") != DiscordReads.MonitorKey("Kuma | Up | Discord") &&
+        DiscordReads.IsRecap("Nothing new since 01:20.") && !DiscordReads.IsRecap("**Updates since 01:20**\nPartial scan"),
+        "compare complete monitor names and ignore incomplete catch-up checkpoints");
     const string screenshot = "can you check <#123456789012345678> and summarise?";
     Check(DiscordBot.Contextualize("check this channel", 123456789012345678) == "check <#123456789012345678>" &&
         DiscordReads.Command("summarise my emails", true) == null, "scope local channel reads without hijacking other apps");

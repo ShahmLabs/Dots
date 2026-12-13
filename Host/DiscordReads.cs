@@ -87,10 +87,12 @@ static class DiscordReads
             return action is "help" or "permissions" or "server" ? action : Paged(action);
         }
         if (inDiscord && Regex.IsMatch(text, @"(?i)\b(what can you do|what (?:tools|commands|features) (?:do you have|are available)|your capabilities)\b")) return "help";
-        var summary = Regex.IsMatch(text, @"(?i)\b(summari[sz]e|summary|recap|catch me up|what happened|what did i miss|tldr)\b") ||
-            Regex.IsMatch(Regex.Replace(text, Link, "").Trim(),
-                @"(?i)^(?:hey[ ,]+)?(?:dots?[ ,]+)?(?:anything new|what(?:['’]s| is) new|any (?:updates|news|new messages|recent activity)|did i miss anything)" +
-                @"(?: (?:on|in|across)(?: (?:discord|(?:the |this )?server))?)?(?: (?:today|yesterday|recently|lately))?[?.! ]*$");
+        var window = Regex.Match(text, @"(?i)\b(?:in |over |during )?(?:the )?(?:last|past) (?:an? |one |([0-9]{1,4}) )?(hours?|hrs?|minutes?|mins?)\b");
+        var topic = Regex.Replace(text.Remove(window.Index, window.Length), Link, "").Trim();
+        var catchup = Regex.IsMatch(topic,
+            @"(?i)^(?:hey[ ,]+)?(?:dots?[ ,]+)?(?:anything new|what(?:['’]s| is) new|any (?:updates|news|new messages|recent activity)|did i miss anything|what did i miss|catch me up)" +
+            @"(?: (?:on|in|across)(?: (?:discord|(?:the |this )?server))?)?(?: (?:today|yesterday|recently|lately|since (?:my |our |the )?last (?:check|update)))?[?.! ]*$");
+        var summary = catchup || Regex.IsMatch(text, @"(?i)\b(summari[sz]e|summary|recap|catch me up|what happened|what did i miss|tldr)\b");
         var filter = Regex.Match(text, @"(?i)\b(pins|pinned|files|attachments|links|polls|reactions|images|photos|videos|audio|voice messages|forwards|forwarded|embeds|sticker messages)\b").Value.ToLowerInvariant();
         if (filter == "photos") filter = "images";
         if (filter == "forwarded") filter = "forwards";
@@ -121,6 +123,13 @@ static class DiscordReads
         }
         if (targeted && Regex.IsMatch(text, @"(?i)\b(permissions|access)\b")) return "permissions" + scope;
         if (filter != "") return filter + scope;
+        if (window.Success && (summary || alerts))
+        {
+            int minutes = window.Groups[1].Success ? int.Parse(window.Groups[1].Value) : 1;
+            if (window.Groups[2].Value.StartsWith("h", StringComparison.OrdinalIgnoreCase)) minutes *= 60;
+            return (alerts && !summary ? "timed-alerts" : "catchup") + scope + " " + minutes;
+        }
+        if (catchup) return "catchup" + scope;
         if (summary) return "summary" + scope;
         if (alerts) return "alerts" + scope;
         if (targeted) return "read" + scope;
@@ -147,6 +156,17 @@ static class DiscordReads
             ".mp3" or ".ogg" or ".m4a" or ".flac" or ".wav" or ".opus" => "audio",
             _ => "file"
         };
+    }
+
+    internal static bool IsRecap(string content) =>
+        (content.StartsWith("Nothing new since ") || content.StartsWith("**Updates since ") ||
+         content.Contains(" recent messages** · ") && content.Contains("Refrence: https://discord.com/channels/")) &&
+        !content.Contains("Partial scan");
+
+    internal static string? MonitorKey(string body)
+    {
+        var title = Regex.Match(body, @"(?im)^\s*\**Kuma\s*\|\s*(?:Down|Up)\s*\|\s*([^\r\n]+)");
+        return title.Success ? title.Groups[1].Value.Trim(' ', '*', '\x60').ToUpperInvariant() : null;
     }
 
     internal static string Summary(int total, int incidents, int recoveries, int files, int polls)
@@ -281,11 +301,43 @@ static class DiscordReads
             return $"Read history ✓ · React {(p.AddReactions ? "✓" : "–")} · Manage messages {(p.ManageMessages ? "✓" : "–")} · Manage channels {(p.ManageChannel ? "✓" : "–")}. I only post in #agent.";
         }
         if (action == "archived") return "Use archived threads #channel with one text channel or forum.";
+        var until = questionId == 0 ? DateTimeOffset.UtcNow : SnowflakeUtils.FromSnowflake(questionId);
+        DateTimeOffset? since = null;
+        string period = "";
+        if (action is "catchup" or "timed-alerts")
+        {
+            if (int.TryParse(parts.Last(), out int minutes))
+            {
+                if (minutes is < 1 or > 1440) return "Choose between 1 minute and 24 hours, or ask for a date.";
+                since = until.AddMinutes(-minutes);
+            }
+            else
+            {
+                since = until.AddHours(-1);
+                if (linksOnly && guild.GetTextChannel(DiscordBot.AgentChannel) is { } agentRoom)
+                {
+                    var replies = await agentRoom.GetMessagesAsync(50, options: new RequestOptions { CancelToken = ct }).FlattenAsync();
+                    foreach (var reply in replies.OfType<IUserMessage>().OrderByDescending(r => r.Id))
+                    {
+                        if (reply.Author.Id != self || reply.ReferencedMessage is not { } request || request.Author.Id != owner ||
+                            request.Timestamp >= until || request.Timestamp < until.AddDays(-1) ||
+                            !IsRecap(reply.Content) || Command(request.Content, true) != command) continue;
+                        since = request.Timestamp;
+                        break;
+                    }
+                }
+            }
+            var start = since.Value.LocalDateTime;
+            period = start.Date == until.LocalDateTime.Date ? $"since {start:HH:mm}" : $"since {start:MMM d, HH:mm}";
+        }
         bool indexed = action.StartsWith("history-") || action is "search" or "replies";
         string scope = "";
-        var hits = new List<(DateTimeOffset time, string url, string excerpt, bool incident, bool recovery, int files, bool poll)>();
+        var hits = new List<(DateTimeOffset time, string url, string excerpt, bool incident, bool recovery, int files, bool poll, string? monitor)>();
         void Add(IMessage m)
         {
+            if (since != null && (m.Timestamp <= since || m.Timestamp > until)) return;
+            if (since != null && m.Author.Id == owner && m.Channel.Id == DiscordBot.AgentChannel &&
+                Command(m.Content, true)?.StartsWith("catchup") == true) return;
             if (m.Id == questionId && m.Id != messageId) return;
             if (m.Author.Id == self && messageId == 0 && !indexed) return;
             var poll = (m as IUserMessage)?.Poll;
@@ -318,9 +370,16 @@ static class DiscordReads
             if (string.IsNullOrWhiteSpace(body) && embeds.Length > 0) body = "Embedded media";
             if (m.Reactions.Count > 0 && action is "reactions" or "message")
                 body = "Reactions · " + string.Join(", ", m.Reactions.Select(r => $"{r.Key.Name} ×{r.Value.ReactionCount}")) + " · " + body;
+            var monitor = since.HasValue ? MonitorKey(body) : null;
             bool incident = DiscordBot.Incident(body) || Regex.IsMatch(body, @"(?i)Kuma\s*\|\s*Down\b");
             bool recovery = Regex.IsMatch(body, @"(?i)\b(resolved|recovered|back online|restored|fixed|up again)\b|Kuma\s*\|\s*Up\b");
+            if (monitor != null)
+            {
+                recovery = Regex.IsMatch(body, @"(?i)Kuma\s*\|\s*Up\b");
+                incident = !recovery;
+            }
             if (Sensitive(body) || string.IsNullOrWhiteSpace(body) ||
+                action == "timed-alerts" && !incident && !recovery ||
                 action == "alerts" && !incident || action == "files" && files.Length == 0 ||
                 action == "links" && !Regex.IsMatch(body, @"https?://") || action == "polls" && poll == null ||
                 action == "reactions" && m.Reactions.Count == 0) return;
@@ -342,9 +401,9 @@ static class DiscordReads
             }
             int max = action == "message" ? 1400 : 180;
             if (excerpt.Length > max) excerpt = excerpt[..max] + "…";
-            lock (hits) hits.Add((m.Timestamp, $"https://discord.com/channels/{guild.Id}/{m.Channel.Id}/{m.Id}", excerpt, incident, recovery, files.Length, poll != null));
+            lock (hits) hits.Add((m.Timestamp, $"https://discord.com/channels/{guild.Id}/{m.Channel.Id}/{m.Id}", excerpt, incident, recovery, files.Length, poll != null, monitor == null ? null : $"{m.Channel.Id}/{monitor}"));
         }
-        int count = 0;
+        int count = 0, limitedRooms = 0;
         var verified = new HashSet<ulong>();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(40));
@@ -402,6 +461,12 @@ static class DiscordReads
                         messages = message == null ? [] : [message];
                     }
                     else if (action == "pins") messages = await room.GetPinnedMessagesAsync(options);
+                    else if (since.HasValue)
+                    {
+                        var batch = (await room.GetMessagesAsync(100, options: options).FlattenAsync()).ToArray();
+                        if (batch.Length == 100 && batch.Min(m => m.Timestamp) > since.Value) Interlocked.Increment(ref limitedRooms);
+                        messages = batch;
+                    }
                     else messages = await room.GetMessagesAsync(50, options: options).FlattenAsync();
                     foreach (var message in messages) Add(message);
                     Interlocked.Increment(ref count);
@@ -428,6 +493,15 @@ static class DiscordReads
             if (count == 0) return "I couldn’t read Discord history this time. Please check my connection and channel permissions.";
             scope = scoped && selected.Length == 1 ? "" : $" Checked {count}/{selected.Length} channels and threads.";
         }
+        if (action is "catchup" or "timed-alerts")
+        {
+            scope = count == selected.Length && limitedRooms == 0 ? "" :
+                $"\nPartial scan · {count}/{selected.Length} channels checked" + (limitedRooms > 0 ? $" · {limitedRooms} limited to 100 messages" : "");
+            if (hits.Count == 0) return (action == "timed-alerts" ? $"No alerts {period}." : $"Nothing new {period}.") + scope;
+            // Only pair notices for the same monitor in the same channel.
+            var seen = new HashSet<string>();
+            hits = hits.OrderByDescending(x => x.time).Where(x => x.monitor == null || seen.Add(x.monitor)).ToList();
+        }
         if (hits.Count == 0 && linked && !indexed)
             return action switch
             {
@@ -440,6 +514,11 @@ static class DiscordReads
         string headline = action == "summary" ? Summary(hits.Count, hits.Count(x => x.incident), hits.Count(x => x.recovery), hits.Sum(x => x.files), hits.Count(x => x.poll)) :
             action == "alerts" ? $"I found {hits.Count} possible alert reports." : $"Found {hits.Count} matching message{(hits.Count == 1 ? "" : "s")}.";
         var shown = recent.Take(action is "summary" or "alerts" ? 3 : 6);
+        if (action is "catchup" or "timed-alerts")
+        {
+            headline = $"**Updates {period}**";
+            shown = recent.DistinctBy(x => x.monitor ?? x.excerpt).Take(3);
+        }
         if (action == "summary")
         {
             var important = recent.Where(x => x.incident || x.recovery)
@@ -475,7 +554,10 @@ static class DiscordReads
             string label = repeats > 1 ? $"{repeats} messages · latest " : "";
             var prefix = linksOnly ? $"**{++number}.** " : "";
             if (action == "context" && x.url.EndsWith("/" + messageId, StringComparison.Ordinal)) prefix += "**Original** · ";
-            string row = $"\n\n{prefix}{x.excerpt}\n{label}{x.time.LocalDateTime:MMM d, HH:mm}\nRefrence: {x.url}";
+
+            var stamp = since.HasValue && x.time.LocalDateTime.Date == until.LocalDateTime.Date
+                ? x.time.LocalDateTime.ToString("HH:mm") : x.time.LocalDateTime.ToString("MMM d, HH:mm");
+            string row = $"\n\n{prefix}{x.excerpt}\n{label}{stamp}\nRefrence: {x.url}";
             if (result.Length + row.Length > 1850) break;
             result += row;
         }
@@ -509,6 +591,7 @@ static class DiscordReads
 
     public const string Help = """
         **Discord reads**
+        • anything new? · what did I miss in the last 2 hours?
         • summarize #channel, alerts #channel, read #channel
         • search #channel words, pins, files, links, polls, reactions
         • images, videos, audio, voice messages, embeds, forwards, sticker messages
