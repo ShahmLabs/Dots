@@ -181,6 +181,42 @@ static class DiscordBot
         }
         agent.RegisterReplies(ct, async (change, cancel) =>
         {
+            if (change.Kind == "Discord")
+            {
+                var target = DiscordChannel.ParseTarget(change.Content) ?? throw new InvalidDataException();
+                if (!registered || change.Name != AgentChannel.ToString() || target.Guild != 0 && target.Guild != guildId ||
+                    ct.IsCancellationRequested || !agent.Allowed ||
+                    await client.GetChannelAsync(target.Channel, new RequestOptions { CancelToken = cancel }) is not ITextChannel channel ||
+                    channel.GuildId != guildId) throw new InvalidOperationException();
+                var options = new RequestOptions { CancelToken = cancel };
+                if (await channel.GetMessageAsync(target.Message, options: options) is not IUserMessage post ||
+                    post.Channel.Id != target.Channel || post.Id != target.Message || ct.IsCancellationRequested || !agent.Allowed)
+                    throw new InvalidOperationException();
+                if (target.Action == "reply")
+                {
+                    var reply = await Post(channel.Id, post.Id, target.Value, cancel);
+                    return $"[Replied in #agent](https://discord.com/channels/{guildId}/{AgentChannel}/{reply.Id}).";
+                }
+                if (channel.Id != AgentChannel || target.OwnPost && post.Author.Id != client.CurrentUser.Id)
+                    throw new InvalidOperationException();
+                switch (target.Action)
+                {
+                    case "edit":
+                        await post.ModifyAsync(p => { p.Content = target.Value; p.AllowedMentions = AllowedMentions.None; }, options);
+                        break;
+                    case "delete": await post.DeleteAsync(options); break;
+                    case "pin": await post.PinAsync(options); break;
+                    case "unpin": await post.UnpinAsync(options); break;
+                    case "endpoll" when post.Poll.HasValue: await post.EndPollAsync(options); break;
+                    case "react": await post.AddReactionAsync(Emoji.Parse(target.Value), options); break;
+                    case "unreact": await post.RemoveReactionAsync(Emoji.Parse(target.Value), client.CurrentUser.Id, options); break;
+                    default: throw new InvalidDataException();
+                }
+                var updated = await channel.GetMessageAsync(target.Message, options: options);
+                if (!DiscordChannel.Confirmed(target, updated)) throw new InvalidDataException();
+                return target.Action == "delete" ? "Deleted my post in #agent." :
+                    $"[Confirmed {target.Action} in #agent](https://discord.com/channels/{guildId}/{AgentChannel}/{target.Message}).";
+            }
             var ids = change.Name.Split('/');
             if (!registered || ct.IsCancellationRequested || ids[0] != guildId.ToString() ||
                 client.GetChannel(ulong.Parse(ids[1])) is not SocketGuildChannel source || source.Guild.Id != guildId ||
@@ -209,11 +245,13 @@ static class DiscordBot
                 return Task.CompletedTask;
             }
             if (!agent.Allowed) return Task.CompletedTask;
-            string question = Contextualize(Regex.Replace(message.Content, mention, "").Trim(), room.Id);
+            string question = Regex.Replace(message.Content, "^" + mention, "").Trim();
+            bool action = question.StartsWith("!dots ", StringComparison.OrdinalIgnoreCase);
+            if (!action) question = Contextualize(Regex.Replace(question, mention, "").Trim(), room.Id);
             if (question == "" && (message.Attachments.Count > 0 || message.Embeds.Count > 0 ||
                 message is IUserMessage { ForwardedMessages.Count: > 0 }))
                 question = $"https://discord.com/channels/{guildId}/{room.Id}/{message.Id}";
-            if (reference != null && !replying && Regex.IsMatch(question, @"(?i)\b(this|that|summari[sz]e|explain|check|read)\b") &&
+            if (!action && reference != null && !replying && Regex.IsMatch(question, @"(?i)\b(this|that|summari[sz]e|explain|check|read)\b") &&
                 !question.Contains("<#") && !question.Contains("discord.com/channels/"))
                 question += $" https://discord.com/channels/{guildId}/{room.Id}/{reference.Id}";
             if (replying && DiscordSearch.PageRequest(question))
@@ -223,7 +261,7 @@ static class DiscordBot
                         question = DiscordSearch.TurnPage(previous, question)!;
             }
             string request = question;
-            if (replying && !DiscordSearch.PageRequest(request) && question.Length is > 0 and < 900)
+            if (!action && replying && !DiscordSearch.PageRequest(request) && question.Length is > 0 and < 900)
                 question += "\n\nMy reply refers to your message: " + reference!.Content[..Math.Min(240, reference.Content.Length)];
             _ = Dispatch(question, false, async answer =>
             {

@@ -131,6 +131,19 @@ sealed partial class Agent : IDisposable
             if (DiscordSearch.PageRequest(request))
                 return direct ? "Repeat your private search with page:2. Private questions aren’t saved." :
                     "Reply to a recent search result, or repeat your search with page:2.";
+            if (request.StartsWith("!dots ", StringComparison.OrdinalIgnoreCase))
+            {
+                if (direct) return "Private questions are read-only. Use #agent to request a change.";
+                var command = request[6..].Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+                if (command.Length != 2 || !DiscordReads.IsWrite(command[0]))
+                    return "Use help for Discord actions. Ask read-only questions directly.";
+                lock (sync)
+                {
+                    if (ct.IsCancellationRequested || Refresh() != "") return null;
+                    var notice = broker.Suggest("/discord " + command[0].ToLowerInvariant() + " " + command[1]);
+                    return broker.PendingId != "" ? "Review this change in Dots → Approvals. I haven’t applied it yet." : notice;
+                }
+            }
             var query = DiscordReads.Command(request, inDiscord: true);
             if (query == "help") return DiscordReads.Help;
             if (query != null) return await ReadDiscord(query, ct, linksOnly: !direct);
@@ -399,7 +412,7 @@ sealed partial class Agent : IDisposable
         """;
     string Send(string text, string parent = "", bool approved = false)
     {
-        if (text == "" || (DiscordReads.Command(text) != null ? DiscordReads.Sensitive(text) : Tools.Sensitive(text)))
+        if (text == "" || (text.StartsWith("/discord ") || DiscordReads.Command(text) != null ? DiscordReads.Sensitive(text) : Tools.Sensitive(text)))
             return "Empty or sensitive text refused. Keep secrets out of chat.";
         var source = approved ? null : Inbox.Source(text, db, parent);
         if (!approved && text == "/outlook desktop") return Queue(text, Now, parent, "classic-outlook");
@@ -631,6 +644,9 @@ sealed partial class Agent : IDisposable
                     { Kind: "Reply" } reply when monitorServer && sendReply is { } send => await send(reply, ct),
                     { Kind: "Research" } query => await Research.Search(query.Content, ct),
                     { Kind: "Discord" } read when DiscordReads.Command("/discord " + read.Content) is string operation => await ReadDiscord(operation, ct),
+                    { Kind: "Discord" } target when DiscordChannel.ParseTarget(target.Content) != null =>
+                        sendReply is { } write && DiscordChannel.Preview(root, target.Content) == target
+                            ? await write(target, ct) : throw new InvalidOperationException(),
                     { Kind: "Discord" } action => await DiscordChannel.Run(root, action, job.Id, ct),
                     _ => throw new InvalidDataException()
                 },

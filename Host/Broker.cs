@@ -72,7 +72,8 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
     public string Suggest(string command)
     {
         PendingId = "";
-        if (Tools.Sensitive(command)) return "I can’t propose that with sensitive text.";
+        if (command.StartsWith("/discord ") ? DiscordReads.Sensitive(command) : Tools.Sensitive(command))
+            return "I can’t propose that with sensitive text.";
         if (ValidSkill(command) || command is "/windows" or "/outlook" || Regex.IsMatch(command, @"^/app [\p{L}\p{N} ._+-]{1,60}$") ||
             command.StartsWith("/inspect ") && int.TryParse(command[9..], out int pid) && pid > 0)
             return Queue(new("Check", Describe(command), command, "local"));
@@ -152,9 +153,17 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
             return new(e.Id, "Open " + c.Name, $"Start this application on the desktop without arguments. It may restore prior windows. Close it manually to exit.\n{e.Id} · Expires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest);
         if (c.Kind == "Discord")
         {
-            var effect = c.Content == "read" ? "Read five messages into chat." :
-                "Visible to channel members. Notifications cannot be recalled. Remove manually in Discord.";
-            return new(e.Id, "Discord · channel " + c.Name, $"{effect}\n{e.Id} · Expires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest);
+            var effect = c.Content.Split(' ', 2)[0] switch
+            {
+                "delete" => "Permanently delete this Dots post from #agent.",
+                "edit" => "Replace the text of this Dots post in #agent.",
+                "pin" or "unpin" => "Change the pin on this Dots post in #agent.",
+                "endpoll" => "Close this Dots poll in #agent. Voting cannot be reopened.",
+                "react" or "unreact" => "Change Dots’ own reaction in #agent.",
+                "reply" => "Reply in #agent. Messages from other channels are linked.",
+                _ => "Visible in #agent. Notifications cannot be recalled."
+            };
+            return new(e.Id, "Discord · #agent", $"{effect}\n{e.Id} · Expires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest);
         }
         if (c.Kind == "Research")
             return new(e.Id, c.Name, $"Send this topic to en.wikipedia.org for public sources. A sent query cannot be withdrawn.\n{e.Id} · Expires {DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime:T}\n\n{c.Content}", e.Digest);

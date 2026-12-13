@@ -219,11 +219,22 @@ using (var a = Start())
     Check(Tools.Findings("WUD:4302 · HTTP 200\napp - Up 4 days (healthy)") == "", "healthy checks remain silent");
     Check(Tools.Findings("app - Up 2 hours (unhealthy)") == Tools.Findings("app - Up 3 hours (unhealthy)") && Tools.Findings("app - Up 3 hours (unhealthy)") != "", "ignore uptime changes in alerts");
     Check(Send("/research Saturn").Approvals.Length == 0, "research runs directly");
-    File.WriteAllLines(Path.Combine(root, "discord.key"), ["123456789012345678", "fixture"]);
+    File.WriteAllLines(Path.Combine(root, "discord.key"), [DiscordBot.AgentChannel.ToString(), "fixture"]);
     var post = Send("/discord send Hello").Approvals.Single();
     File.WriteAllLines(Path.Combine(root, "discord.key"), ["123456789012345678", "fixture"]);
     Check(Decide(post).Notice == "Discord connection changed.", "changed Discord destination invalidates approval");
     Check(Send("/discord poll Incomplete|One").Approvals.Length == 0, "reject incomplete Discord polls");
+    File.WriteAllLines(Path.Combine(root, "discord.key"), [DiscordBot.AgentChannel.ToString(), "fixture", "123456789012345678", "123456789012345678"]);
+    const string sourceLink = "https://discord.com/channels/123456789012345678/123456789012345678/123456789012345678";
+    var requested = await a.DiscordReply("!dots reply " + sourceLink + " Thanks", false, default);
+    var draftReply = Call().Approvals.Single();
+    Check(requested?.Contains("Approvals") == true && draftReply.Body.Contains(sourceLink) && Decide(draftReply, "deny").Approvals.Length == 0,
+        "cross-channel references require review for a reply in #agent");
+    Check((await a.DiscordReply("!dots delete 123456789012345678", true, default))?.Contains("read-only") == true &&
+        Call().Approvals.Length == 0 && DiscordChannel.Preview(root, "edit " + sourceLink + " Hi") == null &&
+        DiscordChannel.Preview(root, "reply " + sourceLink.Replace("123456789012345678", "123456789012345678") + " Hi") == null &&
+        DiscordChannel.Preview(root, "react 123456789012345678 👍") != null,
+        "private requests stay read-only and changes stay inside #agent on the configured server");
     var newCode = Call("code").Secret.Split(' ').Last();
     a.Handle(new("pair", newCode, "test"), false);
     PendingNote("pending approval");

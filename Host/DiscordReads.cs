@@ -7,6 +7,9 @@ static class DiscordReads
     const string Link = @"https://(?:(?:ptb|canary)\.)?discord\.com/channels/(\d{17,20})/(\d{17,20})(?:/(\d{17,20}))?\b";
     const string Room = @"<#(\d{17,20})>|(?<!\w)#([\w-]+)";
     public static bool Sensitive(string text) => Tools.Sensitive(Regex.Replace(text, Link, " "));
+    internal static bool IsWrite(string verb) => verb.ToLowerInvariant() is
+        "send" or "react" or "unreact" or "poll" or "reply" or "edit" or "delete" or "pin" or "unpin" or "endpoll";
+
     public static string? Command(string text, bool inDiscord = false)
     {
         const string preview = "/discord preview ";
@@ -26,7 +29,7 @@ static class DiscordReads
         string scope = link.Success ? " #" + link.Groups[1].Value + "/" + link.Groups[2].Value :
             mentions.Count > 0 ? " #" + string.Join(",", mentions.Select(m => m.Groups[1].Value + m.Groups[2].Value).Distinct()) : "";
         if (!explicitCommand && !inDiscord && !targeted && !Regex.IsMatch(text, @"(?i)\bdiscord\b")) return null;
-        if (explicitCommand && Regex.IsMatch(text, @"(?i)^(send|react|poll|reply|edit|delete)\b")) return null;
+        if (explicitCommand && IsWrite(text.Split(' ', 2)[0])) return null;
         if (!targeted && !explicitCommand && !Regex.IsMatch(text, @"(?i)\bdiscord\b") &&
             Regex.IsMatch(text, @"(?i)\b(e-?mails?|outlook|whatsapp|my pc|computer|my files)\b")) return null;
         var search = Regex.Match(text, @"(?i)^(?:can you |please )?(?:discord )?(?:search|find) (?:discord for )?(.{1,350})$");
@@ -412,6 +415,12 @@ static class DiscordReads
         • server, coverage, roles, events, emojis, stickers
         • Paste a message link or ask for context around it.
         • Reply to a public search with next page or previous page.
+
+        **Changes in #agent · approve in Dots**
+        • !dots reply <message link> <text> or !dots send <text>
+        • !dots react <id> <emoji> or unreact
+        • !dots poll Question|Yes|No
+        • For my posts use !dots edit <id> <text>, delete, pin, unpin or endpoll.
 
         Use /dots for a private one-time question or status. Public answers stay in #agent. History checks cover up to 50 messages per readable channel or active thread.
         """;
