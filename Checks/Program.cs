@@ -361,7 +361,8 @@ using (var agent = Planner())
     store.Add("sample", "Observed", "Editor", digest: slot, id: slot + DateTime.Today.AddDays(-1).ToString("yyyyMMdd"));
     agent.Handle(new("observe", "on"), true);
     agent.Tick();
-    Check(State().ObserveApps && State().Approvals.Single().Title.Contains("full plan") && State().Memory.Length == 1, "routine observation proposes without saving a preference");
+    Check(State().ObserveApps && State().Approvals.Length == 0 && State().Memory.Length == 1 &&
+        store.Scalar("select count(*) from entries where kind='sample'") == "2", "app usage creates no new samples or reminder plans");
     agent.Handle(new("observe", "off"), true);
     Check(!State().ObserveApps && store.Scalar("select count(*) from entries where kind='sample'") == "0", "disabling observation clears samples");
 }

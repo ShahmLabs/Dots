@@ -18,11 +18,11 @@ Run `.\Install-Startup.ps1` in the extracted release, or `.\Install-Startup.ps1 
 
 Try “Check my PC, save the results to a note called pc-report, then remind me in 30 minutes to review it.” Dots can propose two to five steps, with a single approval for the entire plan in Approvals. The request expires after five minutes. Read-only plans run directly. Denial, a failed step or a changed target stops the plan. Previously verified steps stay in effect. A note based on a check uses that step’s actual result. Plans can include local checks, public research, starting a known app, notes, memories and reminders. You can also send `/plan /health` followed by `/note pc-report {result}` on the next line in the same message.
 
-Routine monitoring and chat continue in the background. Dots can suggest next steps when disk space runs low, a homelab finding changes or an app routine emerges. Reads run directly. Recurring schedules need approval once. Approved reminders and read-only watches continue on their schedule. Approving a reminder confirms the schedule, not future delivery.
+Routine monitoring and chat continue in the background. Dots can suggest next steps when disk space runs low or a homelab finding changes. Reads run directly. Recurring schedules need approval once. Approved reminders and read-only watches continue on their schedule. Approving a reminder confirms the schedule, not future delivery.
 
-On the desktop, **Settings → Notice routines** samples the active foreground process name at most once a minute. It keeps one encrypted sample per app and hour each day and suggests a routine after three days in the same hour. No window titles, screen contents or keystrokes are collected. Turning it off removes samples. Existing chats, approvals and saved memories are separate. The desktop setting persists across restarts.
+With **Settings → Notice routines** and proactive suggestions enabled, Dots counts successful PC health, running app and homelab checks by day. After the same check on three days in the past week, Dots can offer to run it daily and send the results. Each sample stores the check type and time. Using an app never triggers a routine suggestion. Turning off Notice routines clears samples and leaves existing chats, approvals, saved memories and schedules alone.
 
-With Notice routines and proactive suggestions enabled, Dots also counts successful standalone PC health, running app and homelab checks by day. Routine samples keep only the check type and time. Three days in the past week can trigger a daily schedule suggestion. Approving it enables daily checks. Disabling Notice routines clears both kinds of samples.
+When a fixed drive drops below 5% free, Dots alerts you and can offer to run a PC health check in an hour. Approving it gets you an updated free-space report for all fixed drives.
 
 A homelab alert can suggest a recheck and a diagnostic note. After plan approval Dots only writes the note if the original issue is still present. A redirect or missing service does not prove recovery.
 
@@ -30,7 +30,7 @@ Rate two different new chat answers with 👍 to suggest a shared style, such as
 
 You can also type “I prefer shorter answers”, “Always use bullet points” or “Always reply in Arabic”. Review the proposed wording in Approvals within five minutes. Only approved preferences guide future Dots chat, and your current request takes priority. Edit them in Windows Memory or forget them on either client.
 
-React with 👎 to a disk, homelab, app routine or daily check suggestion to suppress further suggestions in that category for seven days. Problem alerts, existing plans and schedules stay active. React with 👍 on a suggestion in that category to restore suggestions sooner. Feedback stays local and never authorizes an action.
+React with 👎 to a disk, homelab or daily check suggestion to suppress further suggestions in that category for seven days. Problem alerts, existing plans and schedules stay active. React with 👍 on a suggestion in that category to restore suggestions sooner. Feedback stays local and never authorizes an action.
 
 In Dots chat, try `read D:\Notes\today.txt`, `create empty folder D:\Notes\Work` or `delete file example.txt in D:\Notes`. These exact single-path requests run immediately, including from paired devices. Deletion requests use the Windows Recycle Bin option. No folder deletion, wildcard operations or model-generated file removals. Use a short local text file for previews.
 

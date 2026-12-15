@@ -9,7 +9,7 @@ sealed partial class Agent : IDisposable
     readonly Func<Context> observe;
     readonly object sync = new();
     Context context;
-    string gate = "", active = "", code = "", lastApp = "";
+    string gate = "", active = "", code = "";
     readonly string session = Random(6);
     string draft = "";
     long cooldown;
@@ -20,7 +20,7 @@ sealed partial class Agent : IDisposable
         string Read(string app) => Inbox.Latest(db, app, status, request);
         return source == "Both" ? Read("WhatsApp") + "\n\n" + Read("Outlook") : Read(source);
     }
-    long expires, nextHealth, nextSample, nextClean, nextReview;
+    long expires, nextHealth, nextClean, nextReview;
     CancellationTokenSource? work;
     bool stopped, paused;
     string name = "Dot", instructions = "", model = "";
@@ -343,8 +343,6 @@ sealed partial class Agent : IDisposable
                     if (q.Text == "off") db.Run("delete from entries where kind='sample'");
                 });
                 cfg.ObserveApps = q.Text == "on";
-                lastApp = "";
-                nextSample = 0;
                 Refresh();
             }
             else if (local && q.Op == "revoke" && db.Find(q.Id) is { Kind: "device" } device) db.Remove(device);
@@ -591,24 +589,15 @@ sealed partial class Agent : IDisposable
                 string id = "disk-" + d.Name + DateTime.Today.ToString("yyyyMMdd");
                 if (db.Find(id) != null) continue;
                 db.Add("task", "Finding", $"{d.Name} below 5% free", id: id);
-                var plan = DeclinedSuggestion("disk") ? "" : Propose("/health\n/in 60 reminder Recheck free disk space");
-                db.Add("chat", "Alert", $"{d.Name} has {d.AvailableFreeSpace >> 20} MiB free.\n\n{plan}", digest: "alert", id: "tip-disk-" + id);
+                string alert = $"{d.Name} has {d.AvailableFreeSpace >> 20} MiB free (under 5%).";
+                if (cfg.Proactive && !DeclinedSuggestion("disk"))
+                {
+                    broker.Suggest("/in 60 /health");
+                    if (broker.PendingId != "") alert += "\n\nWant me to run a PC health check in an hour and report free space on all fixed drives?";
+                }
+                db.Add("chat", "Alert", alert, digest: "alert", id: "tip-disk-" + id);
             }
             nextHealth = Now + 300;
-        }
-        if (!cfg.ObserveApps || Now < nextSample || context.App is "" or "Dots" or "Dots.Host" || Tools.Sensitive(context.App) || context.Idle > 180) return;
-        nextSample = Now + 60;
-        string slot = Hash(context.App + ":" + DateTime.Now.Hour);
-        if (slot == lastApp) return;
-        lastApp = slot;
-        var key = slot + DateTime.Today.ToString("yyyyMMdd");
-        if (db.Find(key) != null) return;
-        db.Add("sample", "Observed", context.App, digest: slot, id: key);
-        if (db.Scalar("select count(*) from entries where kind='sample' and digest=$p0", slot) == "3" && !DeclinedSuggestion("routine"))
-        {
-            string routine = $"You used {context.App} around {DateTime.Now.Hour}:00 on three days.";
-            var plan = Propose($"/remember {routine}\n/in 1440 reminder Time for {context.App}?");
-            db.Add("chat", "Suggestion", routine + "\n\n" + plan, digest: "alert", id: "tip-routine-" + Random(8));
         }
     }
     public void Tick()
