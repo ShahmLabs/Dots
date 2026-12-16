@@ -26,7 +26,6 @@ partial class MainWindow
         updating = true;
         checkAfter = DateTime.UtcNow.AddHours(1);
         var temp = Executable + ".download";
-        var backup = Executable + ".previous";
         try
         {
             UpdateButton.Content = "Checking for updates…";
@@ -61,13 +60,10 @@ partial class MainWindow
                 UpdateButton.Content = "Update available · close to tray to install";
                 return;
             }
-            File.Move(Executable, backup, true);
-            try
-            {
-                File.Move(temp, Executable);
-                Process.Start(new ProcessStartInfo(Executable) { Arguments = $"--tray --after-update {Environment.ProcessId}", UseShellExecute = false });
-            }
-            catch { File.Move(backup, Executable, true); throw; }
+            // Keep the single-file bundle intact until WPF has finished loading shutdown dependencies.
+            var installer = Executable + ".update.exe";
+            File.Move(temp, installer, true);
+            Process.Start(new ProcessStartInfo(installer) { Arguments = $"--install {Environment.ProcessId}", UseShellExecute = false });
             exiting = true;
             Close();
         }
@@ -82,5 +78,35 @@ partial class MainWindow
             updating = false;
         }
     }
+    internal static int InstallUpdate(int pid)
+    {
+        const string suffix = ".update.exe";
+        if (!Executable.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return 1;
+        var target = Executable[..^suffix.Length];
+        var temp = target + ".download";
+        try
+        {
+            try
+            {
+                using var previous = Process.GetProcessById(pid);
+                if (!previous.WaitForExit(30000)) return 1;
+            }
+            catch (ArgumentException) { } // Already exited.
+            if (Version.Parse(FileVersionInfo.GetVersionInfo(target).FileVersion!) >= Installed) return 1;
+            File.Copy(Executable, temp, true);
+            File.Replace(temp, target, target + ".previous");
+            try { StartClient(); }
+            catch { File.Replace(target + ".previous", target, null); throw; }
+            return 0;
+        }
+        catch (Exception)
+        {
+            try { StartClient(); } catch (Exception) { return 2; }
+            return 1;
+        }
+
+        void StartClient() => Process.Start(new ProcessStartInfo(target) { Arguments = "--tray", UseShellExecute = false });
+    }
+
     async void UpdateClick(object sender, System.Windows.RoutedEventArgs e) => await CheckUpdate(true);
 }
