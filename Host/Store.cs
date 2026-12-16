@@ -73,11 +73,10 @@ sealed class Store : IDisposable
     public Item[] Recent(string kind, int count = 40) =>
         Rows("kind=$p0 order by rowid desc limit $p1", kind, count).Select(x => x.Display()).ToArray();
 
-    public void RecordMessage(string job, string text, string parent, string name)
+    public void RecordMessage(string job, string text, string parent)
     {
         var id = Add("chat", "You", text);
         Run("insert into messages(id,job,parent) values($p0,$p1,$p2)", id, job, parent);
-        if (!text.StartsWith('/')) Add("chat", name, Tools.Acknowledge(text), digest: "ack");
     }
     public string Quote(string job)
     {

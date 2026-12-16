@@ -12,6 +12,9 @@ sealed partial class Agent : IDisposable
     string gate = "", active = "", code = "";
     readonly string session = Random(6);
     string draft = "";
+    long acknowledgeAt;
+    int acknowledgment;
+    static readonly string[] Acknowledgments = ["Let me take a look.", "On it.", "Give me a moment.", "Got it."];
     long cooldown;
     (string Device, string Status, long Time) phone;
     string PhonePreviews(string source, string request)
@@ -485,7 +488,7 @@ sealed partial class Agent : IDisposable
             db.Atomic(() =>
             {
                 var id = db.Add("task", "Investigating", text, digest: source == null ? "" : "read-" + source);
-                db.RecordMessage(id, text, parent, name);
+                db.RecordMessage(id, text, parent);
                 db.Move(db.Find(id)!, "Completed");
                 db.Add("chat", name, reply, digest: source == null ? "answer" : "inbox",
                     id: source == null ? null : "read-" + source + "-" + id);
@@ -497,7 +500,7 @@ sealed partial class Agent : IDisposable
         if (!approved && parent == "" && QuickFiles.Run(text, root) is string fileAnswer)
         {
             var id = db.Add("task", "Investigating", text);
-            db.RecordMessage(id, text, "", name);
+            db.RecordMessage(id, text, "");
             db.Move(db.Find(id)!, "Completed");
             db.Add("chat", name, fileAnswer, digest: "inbox");
             return "";
@@ -569,7 +572,7 @@ sealed partial class Agent : IDisposable
         db.Atomic(() =>
         {
             var id = db.Add("task", "Queued", text, due, digest);
-            if (due <= Now) db.RecordMessage(id, text, parent, name);
+            if (due <= Now) db.RecordMessage(id, text, parent);
         });
         return due > Now ? "Scheduled." : "";
     }
@@ -623,7 +626,20 @@ sealed partial class Agent : IDisposable
                         db.Add("task", "Queued", schedule.Body, Now, schedule.Id);
                 });
             }
-            if (active != "") return;
+            if (active != "")
+            {
+                if (acknowledgeAt != 0 && Environment.TickCount64 >= acknowledgeAt)
+                {
+                    acknowledgeAt = 0;
+                    if (draft == "" && work?.IsCancellationRequested == false &&
+                        db.Scalar("select job from messages where id=(select id from entries where kind='chat' order by rowid desc limit 1)") == active)
+                    {
+                        db.Add("chat", name, Acknowledgments[acknowledgment], digest: "ack");
+                        acknowledgment = (acknowledgment + 1) % Acknowledgments.Length;
+                    }
+                }
+                return;
+            }
             var job = db.Rows("kind='task' and (status='Approved' or (status in ('Queued','Paused') and due<=$p0)) order by status='Approved' desc,due limit 1", Now).FirstOrDefault();
             if (job == null) return;
             if (job.Status == "Approved" ? Now >= job.Due : Now - job.Due > 86400) { db.Move(job, "Expired"); return; }
@@ -637,6 +653,8 @@ sealed partial class Agent : IDisposable
                 return;
             }
             active = job.Id;
+            acknowledgeAt = job.Status != "Approved" && Tools.NeedsAcknowledgment(job.Body)
+                ? Environment.TickCount64 + 2000 : 0;
             work = new(TimeSpan.FromSeconds(70));
             draft = "";
             var question = job.Status == "Approved" && cfg.Inference
@@ -797,6 +815,7 @@ sealed partial class Agent : IDisposable
                 });
             }
             draft = "";
+            acknowledgeAt = 0;
             active = "";
             work?.Dispose();
             work = null;

@@ -25,13 +25,11 @@ static class Tools
         };
     }
 
-    public static string Acknowledge(string question)
-    {
-        if (Regex.IsMatch(question, @"(?i)\b(check|running|status|healthy|working|usage|available|inspect|monitor|down)\b")) return "Let me take a look.";
-        if (Regex.IsMatch(question, @"(?i)\b(research|look up|find|search)\b")) return "Got it.";
-        if (Regex.IsMatch(question, @"(?i)\b(remind|schedule|remember|create|note|plan|explain|compare|summarize|write)\b") || question.Length > 65) return "Let me take a look.";
-        return "Got it.";
-    }
+    public static bool NeedsAcknowledgment(string question) =>
+        !question.StartsWith('/') &&
+        !Regex.IsMatch(question, @"(?i)\b(briefly|short answer|one word|one sentence|yes or no)\b") &&
+        Regex.IsMatch(question, @"(?i)^(?:(?:hey |okay )?(?:dot[, ]+)?(?:(?:can|could|would) you )?(?:please )?)(check|inspect|research|look up|look into|find|search|investigate|compare|summarize|analyze|write|explain|draft)\b");
+
     static string DriveReport(string letter)
     {
         var disk = new DriveInfo(letter);
