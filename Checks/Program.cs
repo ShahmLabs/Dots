@@ -123,8 +123,10 @@ using (var a = Start())
     Check(!Directory.Exists(Path.Combine(root, "Skills")), "rejected skill stays inactive");
     Decide(Send("/skill daily /health").Approvals.Single());
     var queued = Send("Hello");
-    Check(queued.Accepted && queued.Chat.Last().Receipt == "Received" && Call("state", id: queued.Version).Unchanged, "persisted delivery and unchanged poll");
-    Check(Send("Hello").Notice == "Already queued.", "deduplication");
+    Check(queued.Accepted && queued.Chat[^2].Receipt == "Received" &&
+        queued.Chat[^1] is { Digest: "ack", Body: "Got it." } && Call("state", id: queued.Version).Unchanged, "persisted delivery and unchanged poll");
+    var duplicate = Send("Hello");
+    Check(duplicate.Notice == "Already queued." && duplicate.Chat.Last().Id == queued.Chat.Last().Id, "duplicate sends do not repeat the acknowledgement");
     a.Tick();
     for (int i = 0; i < 100 && Call().Status == "Investigating"; i++) await Task.Delay(25);
     Check(Send("/run daily").Approvals.Length == 0, "read-only skills run directly");
@@ -161,7 +163,7 @@ using (var a = Start())
         Check(result.Chat.Last().Body.EndsWith("Alex · See you soon") && result.Approvals.Length == 0 && result.Scheduled?.Length == 0, query);
     }
     var retry = a.Handle(new("send", "try again", setup.Chat.Last().Id, paired.Secret), false);
-    Check(retry.Chat.Last().Body.EndsWith("Alex · See you soon") && retry.Chat[^2].Parent == setup.Chat.Last().Id, "quoted retry keeps the source and refreshes its preview");
+    Check(retry.Chat.Last().Body.EndsWith("Alex · See you soon") && retry.Chat[^3].Parent == setup.Chat.Last().Id, "quoted retry keeps the source and refreshes its preview");
     Send("thanks");
     Check(Send("try again").Chat.Last().Body == "What should I check again?", "ambiguous retry never runs an unrelated tool");
     using (var db = new Store(dbFile))
@@ -178,7 +180,7 @@ using (var a = Start())
     a.Handle(missed, false);
     a.Handle(missed, false);
     var mail = Send("email?");
-    Check(mail.Chat.Last().Body.EndsWith("Other app") && mail.Chat[^2].Receipt == "Responded" && mail.Approvals.Length == 0,
+    Check(mail.Chat.Last().Body.EndsWith("Other app") && mail.Chat[^3].Receipt == "Responded" && mail.Approvals.Length == 0,
         "email reads the latest phone preview immediately even after delayed delivery");
     var combined = Send("check my phone’s outlook and whatsapp").Chat.Last().Body;
     Check(combined.Contains("Alex · See you soon") && combined.Contains("Other app"), "combined phone check reads both apps");
@@ -193,7 +195,7 @@ using (var a = Start())
         Rejected(new("history", Id: synced[^1].Id)), "paired history is shared, authenticated and excludes the cursor");
     var reference = synced[^1];
     var response = a.Handle(new("send", "thanks!", reference.Id, paired.Secret), false);
-    Check(response.Chat[^2].Receipt == "Responded" && response.Chat[^2].Quote.Length > 0 &&
+    Check(response.Chat[^2].Digest == "ack" && response.Chat[^3].Receipt == "Responded" && response.Chat[^3].Quote.Length > 0 &&
         response.Chat[^1].Body.StartsWith("Anytime") && Tools.Thanks("thanks, check Discord") == null, "short gratitude reply keeps its reference without inference");
     var messageId = response.Chat[^1].Id;
     Item Vote(string symbol) => a.Handle(new("react", symbol, messageId, paired.Secret), false).Chat.Single(m => m.Id == messageId);

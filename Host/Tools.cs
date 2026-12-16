@@ -30,7 +30,7 @@ static class Tools
         if (Regex.IsMatch(question, @"(?i)\b(check|running|status|healthy|working|usage|available|inspect|monitor|down)\b")) return "Let me take a look.";
         if (Regex.IsMatch(question, @"(?i)\b(research|look up|find|search)\b")) return "Got it.";
         if (Regex.IsMatch(question, @"(?i)\b(remind|schedule|remember|create|note|plan|explain|compare|summarize|write)\b") || question.Length > 65) return "Let me take a look.";
-        return "";
+        return "Got it.";
     }
     static string DriveReport(string letter)
     {

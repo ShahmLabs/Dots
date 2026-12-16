@@ -485,7 +485,7 @@ sealed partial class Agent : IDisposable
             db.Atomic(() =>
             {
                 var id = db.Add("task", "Investigating", text, digest: source == null ? "" : "read-" + source);
-                db.RecordMessage(id, text, parent);
+                db.RecordMessage(id, text, parent, name);
                 db.Move(db.Find(id)!, "Completed");
                 db.Add("chat", name, reply, digest: source == null ? "answer" : "inbox",
                     id: source == null ? null : "read-" + source + "-" + id);
@@ -497,7 +497,7 @@ sealed partial class Agent : IDisposable
         if (!approved && parent == "" && QuickFiles.Run(text, root) is string fileAnswer)
         {
             var id = db.Add("task", "Investigating", text);
-            db.RecordMessage(id, text, "");
+            db.RecordMessage(id, text, "", name);
             db.Move(db.Find(id)!, "Completed");
             db.Add("chat", name, fileAnswer, digest: "inbox");
             return "";
@@ -569,7 +569,7 @@ sealed partial class Agent : IDisposable
         db.Atomic(() =>
         {
             var id = db.Add("task", "Queued", text, due, digest);
-            if (due <= Now) db.RecordMessage(id, text, parent);
+            if (due <= Now) db.RecordMessage(id, text, parent, name);
         });
         return due > Now ? "Scheduled." : "";
     }
@@ -644,16 +644,7 @@ sealed partial class Agent : IDisposable
                 : null;
             var requestId = question?.Id ?? job.Id;
             var parent = db.Quote(requestId);
-            bool first = job.Status == "Queued" && !job.Body.StartsWith('/') && db.Scalar("select id from messages where job=$p0", job.Id) != "";
-            db.Atomic(() =>
-            {
-                db.Move(job, "Investigating");
-                if (first && cfg.Inference)
-                {
-                    string ack = DiscordReads.Command(job.Body) == null ? Tools.Acknowledge(job.Body) : "";
-                    if (ack != "") db.Add("chat", name, ack, digest: "ack");
-                }
-            });
+            db.Atomic(() => db.Move(job, "Investigating"));
             string memory = db.Recall(job.Body);
             var history = db.Rows("""
                 kind='chat' and digest not in ('ack','inbox','review','discord')
