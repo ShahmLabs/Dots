@@ -6,6 +6,7 @@ record Settings
 {
     public bool Inference { get; init; } = true;
     public string Listen { get; init; } = "";
+    public bool TailscaleServe { get; init; }
     public string[] Games { get; init; } = ["LobotomyCorp", "pathogenic", "Unharvest", "portal2", "Client-Win64-Shipping", "Wuthering Waves"];
     public string[] IgnoreFullscreen { get; init; } = [];
     public bool Proactive { get; init; } = true;

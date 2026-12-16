@@ -39,7 +39,11 @@ try
     if (remoteAddress != null)
     {
         workers.Add(Remote(IPAddress.Loopback));
-        if (!remoteAddress.Equals(IPAddress.Loopback)) workers.Add(Remote(remoteAddress));
+        if (!remoteAddress.Equals(IPAddress.Loopback))
+        {
+            if (cfg.TailscaleServe) workers.Add(Remote(IPAddress.Loopback, 17821));
+            else workers.Add(Remote(remoteAddress));
+        }
     }
     var ended = await Task.WhenAny(workers);
     exit.Cancel();
@@ -68,9 +72,9 @@ async Task Local()
         _ = Serve(pipe, true).ContinueWith(_ => localSlots.Release(), TaskScheduler.Default);
     }
 }
-async Task Remote(IPAddress address)
+async Task Remote(IPAddress address, int port = 47821)
 {
-    using var listener = new TcpListener(address, 47821);
+    using var listener = new TcpListener(address, port);
     while (true)
     {
         try { listener.Start(8); break; }
