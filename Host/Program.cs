@@ -74,9 +74,9 @@ async Task Remote(IPAddress address)
     while (true)
     {
         try { listener.Start(8); break; }
-        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressNotAvailable)
+        catch (SocketException ex) when (ex.SocketErrorCode is SocketError.AddressNotAvailable or SocketError.AccessDenied or SocketError.AddressAlreadyInUse)
         {
-            // The Tailscale adapter can come up after Windows signs in.
+            // Keep local pipes alive while Tailscale starts or Windows reserves the port.
             await Task.Delay(5000, ct);
         }
     }
