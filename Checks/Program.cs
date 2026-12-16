@@ -12,11 +12,13 @@ Check(Pick(Loaded("tiny", "900M"), small, Loaded("higher", "4.2B", 5)) == "highe
 Check(Pick(new { name = "unloaded", details = new { parameter_size = "72B" } }, small) == "qwen" &&
     Pick(Loaded("unknown", "?")) == null, "require AWAC residency and valid parameter count");
 var context = new Context(false, false, false, 8192, "", true, false, 5, 0);
-Check((context with { Cpu = 94, Ram = 94, Gpu = 94, Commit = 94 }).Gate(cfg) == "" &&
-    new[] { context with { Cpu = 95 }, context with { Ram = 95 }, context with { Gpu = 95 }, context with { Commit = 95 } }.All(c => c.Gate(cfg) == "Resource pressure"), "95% resource boundary");
-Check(Tools.Health(context with { Ram = 74 }, cfg).StartsWith("No resource pressure") &&
-    Tools.Health(context with { Commit = 95 }, cfg).StartsWith("Resource pressure is high"), "health conclusion matches the pause threshold");
-Check((context with { Gaming = true, Cpu = 94, Ram = 94, Gpu = 94, Commit = 94 }).Gate(cfg) == "" &&
+var boundary = context with { Cpu = 94, Ram = 97, FreeMB = 2000, FreeVramMiB = 512 };
+Check(boundary.Gate(cfg) == "" && (boundary with { Cpu = 95 }).Gate(cfg) == "Resource pressure" &&
+    (boundary with { FreeMB = 1999 }).Gate(cfg) == "Resource pressure" &&
+    (boundary with { FreeVramMiB = 511 }).Gate(cfg) == "Resource pressure", "CPU and free memory boundaries");
+Check(Tools.Health(boundary, cfg).StartsWith("No resource pressure") &&
+    Tools.Health(boundary with { FreeVramMiB = 511 }, cfg).StartsWith("Resource pressure is high"), "health conclusion matches the pause threshold");
+Check((context with { Gaming = true, Cpu = 94, Ram = 94 }).Gate(cfg) == "" &&
     (context with { Gaming = true, FreeMB = cfg.MinFreeMB - 1 }).Gate(cfg) == "Gaming", "games alone do not pause work, low free memory still does");
 Check(DiscordBot.Addressed(DiscordBot.AgentChannel, false, false) && DiscordBot.Addressed(2, false, true) &&
     DiscordBot.Addressed(2, true, false) && !DiscordBot.Addressed(2, false, false) &&
@@ -221,8 +223,8 @@ using (var a = Start())
     {
         State Local(string op, string text = "", string id = "", string digest = "") => busy.Handle(new(op, text, id, "", digest), true);
         var note = Local("send", "/plan /note busy draft\n/remember busy").Approvals.Single();
-        context = context with { Gaming = true, Gpu = 95 };
-        Check(Local("approve", "", note.Id, note.Digest).Status == "Gaming" && !File.Exists(Path.Combine(root, "busy", "Notes", "busy.txt")), "gaming under GPU pressure blocks execution");
+        context = context with { Gaming = true, FreeVramMiB = 511 };
+        Check(Local("approve", "", note.Id, note.Digest).Status == "Gaming" && !File.Exists(Path.Combine(root, "busy", "Notes", "busy.txt")), "gaming under VRAM pressure blocks execution");
         busy.Endpoint = "127.0.0.1 " + new string('A', 64);
         Check(Local("code").Secret.Length > 0 && Local("react", "😂", Local("state").Chat.Last().Id).Chat.Last().Reaction == "😂",
             "pairing and reaction UI still work under load");
@@ -230,7 +232,7 @@ using (var a = Start())
         Check(!blocked.Accepted && blocked.Chat.All(m => !m.Mine), "busy gaming rejects a send without claiming receipt");
         Check(Local("discord-connect", protectedValue, "0 123456789012345678 0").DiscordStatus.StartsWith("Saved") &&
             Local("discord-disconnect").DiscordStatus == "Not connected", "bot setup waits for resource pressure to clear");
-        context = context with { Gpu = 5 };
+        context = context with { FreeVramMiB = 512 };
         busy.Tick();
         Check(Local("state").Status == "Resource pressure", "gaming status clears during the short recovery period");
         await Task.Delay(5000);

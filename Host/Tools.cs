@@ -74,7 +74,7 @@ static class Tools
         string summary = c.UnderPressure(cfg)
             ? "Resource pressure is high enough to pause background work."
             : "No resource pressure right now. Your PC is below the pause threshold.";
-        return $"{summary}\n\n**CPU** {c.Cpu}%  ·  **RAM** {c.Ram}%  ·  **GPU** {c.Gpu}%  ·  **Commit** {c.Commit}%\nLoad limit {Context.LoadLimit}% · Minimum free RAM {cfg.MinFreeMB} MiB\n{c.FreeMB} MiB RAM available · Network {(c.Online ? "connected" : "offline")} · Idle {c.Idle}s\n\n| Drive | Free | Total |\n| --- | ---: | ---: |\n" + string.Join("\n", drives);
+        return $"{summary}\n\n**CPU** {c.Cpu}%  ·  **RAM** {c.Ram}%  ·  **VRAM free** {(c.FreeVramMiB is int free ? $"{free} MiB" : "unknown")}\nCPU limit {Context.LoadLimit}% · Minimum free RAM {cfg.MinFreeMB} MB · Minimum free VRAM {Context.MinFreeVramMiB} MiB\n{c.FreeMB} MB RAM available · Network {(c.Online ? "connected" : "offline")} · Idle {c.Idle}s\n\n| Drive | Free | Total |\n| --- | ---: | ---: |\n" + string.Join("\n", drives);
     }
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();

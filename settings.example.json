@@ -6,7 +6,7 @@
   "CooldownSeconds": 30,
   "Proactive": true,
   "ObserveApps": false,
-  "MinFreeMB": 1024,
+  "MinFreeMB": 2000,
   "QuietFrom": 22,
   "QuietUntil": 8,
   "RetentionDays": 30,

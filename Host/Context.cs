@@ -11,18 +11,19 @@ record Settings
     public bool Proactive { get; init; } = true;
     public bool ObserveApps { get; set; }
     public int CooldownSeconds { get; init; } = 30;
-    public int MinFreeMB { get; init; } = 1024;
+    public int MinFreeMB { get; init; } = 2000;
     public int QuietFrom { get; init; } = 22;
     public int QuietUntil { get; init; } = 8;
     public int RetentionDays { get; init; } = 30;
     public string[] HealthUrls { get; init; } = ["http://127.0.0.1:4301/", "http://127.0.0.1:4302/"];
 }
 
-record Context(bool Locked, bool Gaming, bool Quiet, long FreeMB, string App, bool Online, bool BatteryLow, int Cpu, uint Idle, int Ram = 0, int Commit = 0, int Gpu = 0)
+record Context(bool Locked, bool Gaming, bool Quiet, long FreeMB, string App, bool Online, bool BatteryLow, int Cpu, uint Idle, int Ram = 0, int? FreeVramMiB = null)
 {
+    public const int MinFreeVramMiB = 512;
     public const int LoadLimit = 95;
     public bool UnderPressure(Settings cfg) =>
-        FreeMB < cfg.MinFreeMB || Cpu >= LoadLimit || Ram >= LoadLimit || Commit >= LoadLimit || Gpu >= LoadLimit;
+        FreeMB < cfg.MinFreeMB || FreeVramMiB < MinFreeVramMiB || Cpu >= LoadLimit;
 
     public string Gate(Settings cfg)
     {
@@ -51,7 +52,7 @@ class MonitorHost(Settings cfg) : IDisposable
     readonly GpuMeter gpu = new();
     readonly HashSet<string> games = cfg.Games.Select(n => n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? n[..^4] : n).ToHashSet(StringComparer.OrdinalIgnoreCase);
     long gameUntil, lastIdle, lastTotal, nextProcesses, nextCpu;
-    int cpu, gpuLoad;
+    int cpu;
     bool running;
     public void Dispose() => gpu.Dispose();
     bool Playing(long now)
@@ -105,12 +106,11 @@ class MonitorHost(Settings cfg) : IDisposable
             long total = kernel + user;
             if (lastTotal != 0 && total > lastTotal) cpu = (int)(100 * (total - lastTotal - idle + lastIdle) / (total - lastTotal));
             (lastIdle, lastTotal) = (idle, total);
-            gpuLoad = gpu.Sample();
         }
         uint[] input = [8, 0];
         GetLastInputInfo(input);
-        return new(locked, Environment.TickCount64 < gameUntil, quiet, mem[2] >> 20, cfg.ObserveApps ? app : "",
+        return new(locked, Environment.TickCount64 < gameUntil, quiet, mem[2] / 1_000_000, cfg.ObserveApps ? app : "",
             NetworkInterface.GetIsNetworkAvailable(), low, cpu, (unchecked((uint)Environment.TickCount) - input[1]) / 1000,
-            mem[1] > 0 ? (int)(100 * (mem[1] - mem[2]) / mem[1]) : 100, mem[3] > 0 ? (int)(100 * (mem[3] - mem[4]) / mem[3]) : 0, gpuLoad);
+            mem[1] > 0 ? (int)(100 * (mem[1] - mem[2]) / mem[1]) : 100, gpu.FreeVramMiB);
     }
 }
