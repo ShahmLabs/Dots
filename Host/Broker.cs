@@ -52,8 +52,23 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         if (c.Kind is not ("Note" or "Skill") || c.Before != "absent" || Version(Target(c)) != Hash(c.Content)) return "Target has changed.";
         return Queue(c with { Before = Hash(c.Content) });
     }
+    internal static bool TimedReminder(string command, out string id, out long due, out string body)
+    {
+        var match = Regex.Match(command, @"\A/(?:at|move ([A-F0-9]{16})) (\S+) reminder (\S[^\r\n]*)\z");
+        id = match.Groups[1].Value;
+        body = "Reminder · " + match.Groups[3].Value;
+        due = 0;
+        if (!DateTime.TryParseExact(match.Groups[2].Value, "yyyy-MM-ddTHH:mm", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var local) ||
+            TimeZoneInfo.Local.IsInvalidTime(local) || TimeZoneInfo.Local.IsAmbiguousTime(local)) return false;
+        due = new DateTimeOffset(local).ToUnixTimeSeconds();
+        return due > Now;
+    }
+
     public static string Describe(string text)
     {
+        if (text.StartsWith("/at ")) return "At " + text[4..].Replace(" reminder ", " · ");
+        if (text.StartsWith("/move ")) return "Move to " + text.Split(' ', 3)[2].Replace(" reminder ", " · ");
         if (text.StartsWith("reminder ")) return "Remind me to " + text[9..];
         if (text.StartsWith("/remember ")) return "Remember " + text[10..];
         if (DiscordReads.Command(text) is string read) return "Check Discord · " + read;
@@ -68,6 +83,9 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
             return (parts[0] == "/in" ? "In " : "Every ") + parts[1] + " min · " + Describe(parts[2]);
         return text switch { "/health" => "Check computer health", "/services" => "Check my homelab", "/processes" => "Review running apps", "/windows" => "List desktop windows", _ => text };
     }
+    internal bool CanMove(string id, string body) =>
+        db.Find(id) is { Kind: "task", Status: "Queued", Digest: "" } entry && entry.Due > Now && entry.Body == body;
+
     public string PendingId { get; private set; } = "";
     public string Suggest(string command)
     {
@@ -93,6 +111,12 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         if (command.StartsWith("/note ")) return Propose("Note", command[6..]);
         if (command.StartsWith("/remember ") && command[10..].Trim() != "")
             return Queue(new("Memory", "Save preference", command, "internal"));
+        if (command.StartsWith("/at ") || command.StartsWith("/move "))
+        {
+            if (!TimedReminder(command, out var id, out _, out var body)) return "Choose a future local date and time.";
+            if (id != "" && !CanMove(id, body)) return "That reminder is no longer pending. Check Scheduled.";
+            return Queue(new("Schedule", "Schedule reminder", command, "internal"));
+        }
         if (Regex.IsMatch(command, @"^/(in|every|watch) ([1-9][0-9]{0,3}) (/(health|services|processes)|[^/\s].*)$") &&
             int.Parse(command.Split(' ')[1]) <= 1440)
             return Queue(new("Schedule", "Schedule work", command, "internal"));
@@ -233,7 +257,7 @@ class Broker(Store db, string root, Func<bool> allowed, Func<string, string> app
         }
         if (c.Before == "internal" && c.Kind is "Memory" or "Schedule")
         {
-            if (!Regex.IsMatch(c.Content, @"^/(remember|every|in|watch) ")) return "Invalid command.";
+            if (!Regex.IsMatch(c.Content, @"^/(remember|every|in|watch|at|move) ")) return "Invalid command.";
             string result = "";
             db.Atomic(() =>
             {

@@ -216,6 +216,11 @@ sealed partial class Agent : IDisposable
             var answer = await Tools.Ask(cfg, question, memory, history, name, "", snapshot, _ => { }, s => proposal = s, ct,
                 discord: true, publicChat: !direct, quotedMessage: conversation?.Quote ?? "",
                 searchChat: conversation == null ? null : Search, remember: value => fact = value);
+            if (!direct && proposal != "" && DiscordReads.Command(proposal) is string lookup)
+            {
+                await Confirm("I’ll check Discord now.");
+                return await ReadDiscord(lookup, ct, linksOnly: true, questionId: questionId);
+            }
             lock (sync)
             {
                 if (ct.IsCancellationRequested || Refresh() != "") return null;
@@ -514,7 +519,7 @@ sealed partial class Agent : IDisposable
             db.Add("chat", name, proposal, digest: "review");
             return proposal.StartsWith("**I’ll") ? "" : "Review the full plan.";
         }
-        if (!approved && (v[0] is "/every" or "/watch")) return broker.Suggest(text);
+        if (!approved && (v[0] is "/every" or "/watch" or "/at" or "/move")) return broker.Suggest(text);
         if (!approved && (v[0] is "/note" or "/open" or "/focus"))
         {
             var result = QuickRequest(text);
@@ -536,6 +541,13 @@ sealed partial class Agent : IDisposable
                 text = broker.Skill(arg) ?? "";
                 if (text == "") return "No approved skill with that name.";
                 break;
+            case "/at":
+            case "/move":
+                if (!Broker.TimedReminder(text, out var target, out var due, out var body)) return "Choose a future local date and time.";
+                if (target == "") return Queue(body, due);
+                if (!broker.CanMove(target, body)) return "That reminder is no longer pending.";
+                db.Run("update entries set due=$p1 where id=$p0", target, due);
+                return "Scheduled.";
             case "/watch":
             case "/every":
             case "/in":
@@ -672,11 +684,14 @@ sealed partial class Agent : IDisposable
                 .Where(i => !Tools.Sensitive(i.Body)).Reverse().Select(i => i.Display()).ToArray();
             if (Tools.Sensitive(parent)) parent = "";
             var snapshot = context;
+            var reminders = db.Rows("kind='task' and status='Queued' and digest='' and body like 'Reminder · %' and due>$p0 order by due", Now)
+                .Where(e => !Tools.Sensitive(e.Body)).Select(e => new Item(e.Id,
+                    DateTimeOffset.FromUnixTimeSeconds(e.Due).LocalDateTime.ToString("yyyy-MM-ddTHH:mm"), e.Body[11..])).ToArray();
             var style = ReplyStyle();
-            _ = Task.Run(() => Execute(job, memory, history, style, question?.Body, snapshot, parent, work.Token));
+            _ = Task.Run(() => Execute(job, memory, history, reminders, style, question?.Body, snapshot, parent, work.Token));
         }
     }
-    async Task Execute(Entry job, string memory, Item[] history, string style, string? question, Context snapshot, string parent, CancellationToken ct)
+    async Task Execute(Entry job, string memory, Item[] history, Item[] reminders, string style, string? question, Context snapshot, string parent, CancellationToken ct)
     {
         string answer, status = "Completed", suggestion = "";
         var reads = new List<string>();
@@ -727,7 +742,7 @@ sealed partial class Agent : IDisposable
                 _ when watch => await Tools.Ask(cfg, job.Body[8..], memory, [], name, instructions, snapshot, Selected, _ => { }, ct, true),
                 _ when job.Body.StartsWith("Reminder · ") => job.Body,
                 _ => await Tools.Ask(cfg, job.Body, memory, history, name, instructions, snapshot,
-                    Selected, command => suggestion = command, ct, progress: Progress, replyStyle: style, quotedMessage: parent, onRead: reads.Add)
+                    Selected, command => suggestion = command, ct, progress: Progress, replyStyle: style, quotedMessage: parent, onRead: reads.Add, reminders: reminders)
             };
             if (command != null && !discordRead && suggestion.StartsWith("/discord "))
             {

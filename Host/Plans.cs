@@ -48,13 +48,19 @@ sealed partial class Agent
         return broker.PendingId == "" ? notice : RunPending();
     }
 
+    internal static bool ValidPlanStep(string s) =>
+        Broker.TimedReminder(s, out _, out _, out _) || Regex.IsMatch(s, @"^/(health|processes|windows|services|discord (?:alerts|channels|read)|app [\p{L}\p{N} ._+-]{1,60}|note [\w-]{1,40} .+|remember .+|open .+|research .+|in [1-9][0-9]{0,3} reminder .+)$");
+
     string Propose(string commands, string? findings = null)
     {
         var steps = commands.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (steps.Length == 1) return ReadOnlyStep(steps[0]) ? QuickRequest(steps[0]) : broker.Suggest(steps[0]);
         if (steps.Length is < 2 or > 5 || commands.Length > 1400 || Tools.Sensitive(commands) ||
-            steps.Any(s => !Regex.IsMatch(s, @"^/(health|processes|windows|services|discord (?:alerts|channels|read)|app [\p{L}\p{N} ._+-]{1,60}|note [\w-]{1,40} .+|remember .+|open .+|research .+|in \d{1,4} reminder .+)$")))
+            steps.Any(s => !ValidPlanStep(s)))
             return "I couldn’t validate that plan. Nothing was run.";
+        foreach (var step in steps)
+            if (Broker.TimedReminder(step, out var id, out _, out var body) && id != "" && !broker.CanMove(id, body))
+                return "That reminder is no longer pending. Nothing was run.";
         for (int i = 0; i < steps.Length; i++)
             if (steps[i].Contains("{result}") && (i == 0 || !Regex.IsMatch(steps[i], @"^/note [\w-]+ \{result\}$") ||
                 !Regex.IsMatch(steps[i - 1], @"^/(health|processes|windows|services|discord |app |research )")))

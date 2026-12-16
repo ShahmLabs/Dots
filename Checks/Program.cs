@@ -63,6 +63,14 @@ if (args.Contains("--live-chat"))
         command => proposal = command, CancellationToken.None);
     Console.WriteLine(reminderAnswer + " " + proposal);
     Check(proposal.StartsWith("/in 12 ") && proposal.Contains("Sam"), "action routed to proposal without executing");
+    proposal = "";
+    var tomorrow = DateTime.Today.AddDays(1);
+    var correction = await Tools.Ask(new Settings(), "Move it to 6:30 pm tomorrow and add another at 6:15 pm tomorrow for my English listening exam",
+        "", [new("1", "Dot", "Move your call with Sam?")], "Dot", "", context, _ => { }, command => proposal = command, default,
+        reminders: [new("ABCDEF0123456789", $"{tomorrow:yyyy-MM-dd}T15:00", "Call Sam")]);
+    Console.WriteLine(correction + " " + proposal);
+    Check(proposal.Contains($"/move ABCDEF0123456789 {tomorrow:yyyy-MM-dd}T18:30 reminder Call Sam") &&
+        proposal.Contains($"/at {tomorrow:yyyy-MM-dd}T18:15 reminder "), "resolve a correction and second clock reminder");
     using (var agent = new Agent(root, new Settings { Proactive = false }, () => context))
     {
         var queries = new List<string>();
@@ -80,6 +88,10 @@ if (args.Contains("--live-chat"))
         await agent.DiscordReply("can you check for failures in #ops?", false, default, conversation: chat);
         await agent.DiscordReply("anything new?", false, default, conversation: chat);
         Check(queries.SequenceEqual(["alerts #ops", "catchup"]), "real requests still reach scoped Discord reads");
+        var followUp = await agent.DiscordReply("Do the same for the other one we discussed", false, default,
+            conversation: chat with { Quote = "Dots: I summarized #ops. The other channel is #news." });
+        Console.WriteLine(followUp + " " + queries.Last());
+        Check(followUp == "read complete" && queries.Last().Contains("#news"), "resolve an implicit Discord read from a quote");
     }
     Directory.Delete(root, true);
     return;
@@ -357,6 +369,19 @@ using (var agent = Planner())
     Check(Decide(pair.Approvals.Single(), "deny").Chat.Last().Body.Contains("stopped") && State().Memory.Length == 0, "denial prevents the whole plan");
     pair = agent.Handle(new("send", "/plan /remember prefers tea\n/in 10 reminder Tea"), true);
     Check(Decide(pair.Approvals.Single()).Chat.Last().Body.Contains("All done") && State().Scheduled!.Length == 2, "verified completion follows up in chat");
+    var tea = State().Scheduled!.Single(t => t.Body.EndsWith("Tea"));
+    var day = DateTime.Today.AddDays(1);
+    var move = $"/move {tea.Id} {day:yyyy-MM-dd}T18:30 reminder Tea";
+    var early = $"/at {day:yyyy-MM-dd}T18:15 reminder English listening exam";
+    Check(agent.Handle(new("send", $"/plan {move}\n/at 2000-01-01T10:00 reminder Old"), true).Approvals.Length == 0,
+        "reject elapsed clock times before moving anything");
+    var timed = agent.Handle(new("send", $"/plan {move}\n{early}"), true).Approvals.Single();
+    Check(timed.Body.Contains("18:30") && timed.Body.Contains("18:15") && State().Scheduled!.Length == 2, "preview both clock times");
+    var scheduled = Decide(timed).Scheduled!;
+    using (var timers = new Store(Path.Combine(plannerRoot, "dots.db")))
+        Check(scheduled.Length == 3 && timers.Find(tea.Id)!.Due == new DateTimeOffset(day.AddHours(18.5)).ToUnixTimeSeconds() &&
+            timers.Find(scheduled.Single(t => t.Body.EndsWith("exam")).Id)!.Due == new DateTimeOffset(day.AddHours(18.25)).ToUnixTimeSeconds(),
+            "move in place and add a second reminder at exact local times");
     var expiring = agent.Handle(new("send", "/plan /health\n/remember stale"), true).Approvals.Single();
     using var store = new Store(Path.Combine(plannerRoot, "dots.db"));
     store.Run("update entries set due=0 where id=$p0", expiring.Id);
