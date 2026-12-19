@@ -1,3 +1,27 @@
+<#
+.SYNOPSIS
+Export a Dynamic Island integration preview.
+.DESCRIPTION
+Checks source anchors and writes a review copy without installing the mod.
+.PARAMETER Source
+C++ fork path, default local@dynamic-island-for-windows-fork.wh.cpp in ProgramData\Windhawk\ModsSource.
+.EXAMPLE
+.\Export-WindhawkPreview.ps1
+.NOTES
+Name: Export-WindhawkPreview.ps1
+Component: Dots
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer invocation
+Dependencies: PowerShell and the Dynamic Island fork
+Permissions: Read fork and write dist
+Inputs: Source C++ file
+Outputs: dist\island-dots.wh.cpp
+Logging: Console
+ExitCodes: No explicit codes. Unhandled exceptions fail the invocation.
+SideEffects: Overwrites preview only
+Recovery: Regenerate from the unchanged fork
+#>
 # Produce a review copy only.
 param([string]$Source = "$env:ProgramData\Windhawk\ModsSource\local@dynamic-island-for-windows-fork.wh.cpp")
 $ErrorActionPreference = 'Stop'

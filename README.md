@@ -4,7 +4,7 @@ Dots streams replies, reviews changes as a plan, searches Discord across channel
 
 ## Start
 
-On the desktop, extract the full ZIP to a writable private folder and run **Start Dots.cmd** as your regular Windows user. The launcher uses the adjacent Data folder for the desktop profile. In the development checkout use D:\Dots\Start Dots.cmd to keep using D:\Dots\Data. The desktop host runs in the signed-in session. Running the host EXE directly without --data uses %LOCALAPPDATA%\Dots instead. Only one host runs per session.
+On the desktop, extract the full ZIP to a writable private folder and run **StartDots.cmd** as your regular Windows user. The launcher uses the adjacent Data folder for the desktop profile. In the development checkout use D:\Dots\StartDots.cmd to keep using D:\Dots\Data. The desktop host runs in the signed-in session. Running the host EXE directly without --data uses %LOCALAPPDATA%\Dots instead. Only one host runs per session.
 
 Use ordinary messages like “How is my PC running?”, “Keep an eye on my homelab and tell me if something goes down” or “Remind me in 15 minutes to check the oven.” Click the avatar for Activity and the calendar for Scheduled. Review pending actions before approval. Requests expire after five minutes. Pause suspends the agent. Stop cancels pending work and persists until resumed locally. Close hides the Windows client in the tray. Exit client leaves the windowless host running. Click the tray icon to reopen. Right-click a message or hold it on Android to reply, copy or react. Sent means the client wrote the request. Received means the host saved it. Read means processing began. Responded means the job completed. The avatar moves while working and rests when paused. Try “Is Codex running?” or “Open Notepad”. Direct requests to open known apps run immediately.
 
@@ -76,7 +76,7 @@ For Discord, install your own bot with bot and applications.commands scopes in y
 
 For command-line setup, run `./Connect-Discord.ps1 -Channel CHANNEL_ID -Server SERVER_ID -Owner USER_ID -DataDirectory D:\Dots\Data` in PowerShell, enter the token only at the masked prompt and restart the host. Only the configured owner can ask questions. Use #agent (123456789012345678), reply to Dots, or mention it in an accessible server channel. Enable Message Content Intent even when incident monitoring is off. Public responses go only to #agent, linking the original message when it came from another channel. `/dots` answers one private question without creating a task or adding it to Dots chat. Recent messages, posts, reactions and polls are available through the app.
 
-Run Windhawk.ps1 only to generate a review copy of your local Dynamic Island fork. It can show state in Homelab and open Dots with Shift + double-click. It never installs the copy.
+Run Export-WindhawkPreview.ps1 only to generate a review copy of your local Dynamic Island fork. It can show state in Homelab and open Dots with Shift + double-click. It never installs the copy.
 
 ## Recovery and build
 
@@ -86,12 +86,12 @@ Windows messages and reactions use [Twemoji 17.0.3](https://github.com/jdecked/t
 
 ## Windows updates
 
-The Windows client checks hourly while in the tray with no draft. Settings also offers a manual check. The app verifies each executable against the public key embedded in the client. Build.ps1 signs updates with the current Windows account’s local Dots.Update.RSA3072 signing key. Keep that key on the publishing PC. The previous executable remains beside the installed app for recovery.
+The Windows client checks hourly while in the tray with no draft. Settings also offers a manual check. The app verifies each executable against the public key embedded in the client. Build-Dots.ps1 signs updates with the current Windows account’s local Dots.Update.RSA3072 signing key. Keep that key on the publishing PC. The previous executable remains beside the installed app for recovery.
 
 ## Android updates
 
 Install Dots.apk once and pair it. In Dots Settings → App updates → Install permission, allow updates from Dots. With Automatic updates enabled, Dots checks the paired PC when it connects and hourly while connected. Enable Background messages to keep checking when the app is closed. Android may still require confirmation. Check for updates runs a manual check even with automatic updates off.
 
-For a new APK, increment versionCode and versionName in Android/app/build.gradle and run Build.ps1 with the same signing key. The build publishes the APK to Data/updates under its numeric version code. The running host serves the highest code to paired devices without a restart. Dots verifies the download hash, package name, version and signing certificate before installing.
+For a new APK, increment versionCode and versionName in Android/app/build.gradle and run Build-Dots.ps1 with the same signing key. The build publishes the APK to Data/updates under its numeric version code. The running host serves the highest code to paired devices without a restart. Dots verifies the download hash, package name, version and signing certificate before installing.
 
-To rebuild from a clean Git checkout use PowerShell 7, .NET 8 SDK, JDK 21, Gradle 8.11.1 and ANDROID_HOME with SDK 35 and build tools 35.0.0. Close running builds first. Run `./Build.ps1` with Gradle on PATH or supply -Gradle with the full path to gradle.bat. The release contains self-contained Windows x64 binaries, the APK, checks, hashes and a source archive from HEAD.
+To rebuild from a clean Git checkout use PowerShell 7, .NET 8 SDK, JDK 21, Gradle 8.11.1 and ANDROID_HOME with SDK 35 and build tools 35.0.0. Close running builds first. Run `./Build-Dots.ps1` with Gradle on PATH or supply -Gradle with the full path to gradle.bat. The release contains self-contained Windows x64 binaries, the APK, checks, hashes and a source archive from HEAD.

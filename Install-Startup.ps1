@@ -1,3 +1,27 @@
+<#
+.SYNOPSIS
+Register Dots for the current user.
+.DESCRIPTION
+Registers interactive logon and one-minute recovery triggers and starts the applications.
+.PARAMETER AppDirectory
+Extracted release directory, default script directory.
+.EXAMPLE
+.\Install-Startup.ps1
+.NOTES
+Name: Install-Startup.ps1
+Component: Dots
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer invocation
+Dependencies: Windows ScheduledTasks module and published Dots binaries
+Permissions: Interactive user with permission to register tasks
+Inputs: Desktop and Windows release directories
+Outputs: Dots Backend and Dots Client tasks
+Logging: Task Scheduler history when enabled
+ExitCodes: No explicit codes. Unhandled exceptions fail the invocation.
+SideEffects: Replaces both registrations and starts Dots
+Recovery: Unregister both tasks and close both applications
+#>
 param([string]$AppDirectory = $PSScriptRoot)
 $ErrorActionPreference = 'Stop'
 $hostExe = (Resolve-Path -LiteralPath (Join-Path $AppDirectory 'Desktop\Dots.Host.exe')).Path

@@ -1,3 +1,27 @@
+<#
+.SYNOPSIS
+Build and sign a Dots release.
+.DESCRIPTION
+Runs checks, publishes Windows binaries, verifies the Android package and stages signed updates.
+.PARAMETER Gradle
+Gradle executable, default gradle on PATH.
+.EXAMPLE
+.\Build-Dots.ps1
+.NOTES
+Name: Build-Dots.ps1
+Component: Dots
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer invocation
+Dependencies: PowerShell 7, Git, .NET 8, JDK 21, Android SDK 35 and Gradle
+Permissions: Publisher with access to Dots.Update.RSA3072
+Inputs: Working tree, HEAD, Android version and signing keys
+Outputs: Versioned dist directory, ZIP and Data\updates
+Logging: Console and release checks.txt
+ExitCodes: No explicit codes. Unhandled exceptions fail the invocation.
+SideEffects: Replaces local release and update artifacts
+Recovery: Restore prior updates and rerun from the intended commit
+#>
 param([string]$Gradle='gradle')
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
@@ -17,10 +41,10 @@ if ($LASTEXITCODE) { throw 'Android build failed' }
 Copy-Item Android\app\build\outputs\apk\debug\app-debug.apk "$release\Dots.apk"
 & "$env:ANDROID_HOME\build-tools\35.0.0\apksigner.bat" verify "$release\Dots.apk"
 if ($LASTEXITCODE) { throw 'APK signature verification failed' }
-Copy-Item 'Start Dots.cmd',README.md,settings.example.json,Windhawk.ps1,Connect-Discord.ps1,Install-Startup.ps1 $release
+Copy-Item 'StartDots.cmd',README.md,settings.example.json,Export-WindhawkPreview.ps1,Connect-Discord.ps1,Install-Startup.ps1 $release
 git archive --format=zip "--output=$release\source.zip" HEAD
 if ($LASTEXITCODE) { throw 'Could not package source' }
-$paths = @('Desktop\Dots.Host.exe','Windows\Dots.exe','Dots.apk','Start Dots.cmd','README.md','checks.txt','settings.example.json','Windhawk.ps1','Connect-Discord.ps1','Install-Startup.ps1','source.zip')
+$paths = @('Desktop\Dots.Host.exe','Windows\Dots.exe','Dots.apk','StartDots.cmd','README.md','checks.txt','settings.example.json','Export-WindhawkPreview.ps1','Connect-Discord.ps1','Install-Startup.ps1','source.zip')
 $paths | ForEach-Object { "$((Get-FileHash -LiteralPath (Join-Path $release $_)).Hash)  $_" } | Set-Content "$release\SHA256SUMS.txt"
 $archive="$release.zip"
 $zip=[IO.Compression.ZipFile]::Open($archive+'.tmp',[IO.Compression.ZipArchiveMode]::Create)
