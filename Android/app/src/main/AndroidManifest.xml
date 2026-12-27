@@ -1,0 +1,33 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+ <uses-permission android:name="android.permission.CAMERA"/>
+ <uses-feature android:name="android.hardware.camera" android:required="false"/>
+ <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+ <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
+ <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>
+ <application android:allowBackup="false" android:usesCleartextTraffic="false" android:label="Dots" android:icon="@drawable/logo" android:theme="@style/DotsTheme">
+  <receiver android:name=".Updates" android:exported="false">
+   <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
+  </receiver>
+  <service android:name=".Inbox" android:exported="false" android:label="Dots · Connected apps"
+   android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+   <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+  </service>
+  <service android:name=".Alerts" android:exported="false" android:foregroundServiceType="remoteMessaging"/>
+  <activity android:name="com.journeyapps.barcodescanner.CaptureActivity"
+   android:screenOrientation="unspecified" tools:replace="android:screenOrientation"/>
+  <activity android:name=".Main" android:exported="true" android:windowSoftInputMode="adjustResize">
+   <intent-filter>
+    <action android:name="android.intent.action.MAIN"/>
+    <category android:name="android.intent.category.LAUNCHER"/>
+   </intent-filter>
+   <intent-filter>
+    <action android:name="android.intent.action.SEND"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <data android:mimeType="text/plain"/>
+   </intent-filter>
+  </activity>
+ </application>
+</manifest>

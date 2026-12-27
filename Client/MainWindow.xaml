@@ -1,0 +1,366 @@
+<Window x:Class="Dots.MainWindow" xmlns:local="clr-namespace:Dots" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Icon="Dots.ico" Title="Dots" Width="684" Height="790" MinWidth="464" MinHeight="480"
+ FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" TextOptions.TextFormattingMode="Display"
+ Background="#181818" Foreground="#FAFAFA" WindowStartupLocation="CenterScreen">
+ <Window.Resources>
+  <SolidColorBrush x:Key="{x:Static SystemColors.ControlTextBrushKey}" Color="#F2F2F2"/>
+  <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}" Color="#F2F2F2"/>
+  <SolidColorBrush x:Key="{x:Static SystemColors.MenuTextBrushKey}" Color="#F2F2F2"/>
+  <SolidColorBrush x:Key="{x:Static SystemColors.MenuBrushKey}" Color="#242424"/>
+  <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#565047"/>
+  <Style TargetType="ScrollBar">
+   <Setter Property="Width" Value="8"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
+    <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="{TemplateBinding Orientation}">
+     <Track.DecreaseRepeatButton><RepeatButton x:Name="Before" Command="ScrollBar.PageUpCommand" Opacity="0"/></Track.DecreaseRepeatButton>
+     <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+      <Border Name="Grip" Background="#656565" Margin="1" CornerRadius="3" MaxWidth="6"/>
+      <ControlTemplate.Triggers><DataTrigger Binding="{Binding Orientation, RelativeSource={RelativeSource AncestorType=ScrollBar}}" Value="Horizontal"><Setter TargetName="Grip" Property="MaxWidth" Value="Infinity"/><Setter TargetName="Grip" Property="MaxHeight" Value="6"/></DataTrigger></ControlTemplate.Triggers>
+     </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+     <Track.IncreaseRepeatButton><RepeatButton x:Name="After" Command="ScrollBar.PageDownCommand" Opacity="0"/></Track.IncreaseRepeatButton>
+    </Track>
+    <ControlTemplate.Triggers><Trigger Property="Orientation" Value="Horizontal"><Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/><Setter TargetName="Before" Property="Command" Value="ScrollBar.PageLeftCommand"/><Setter TargetName="After" Property="Command" Value="ScrollBar.PageRightCommand"/></Trigger></ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+   <Style.Triggers><Trigger Property="Orientation" Value="Horizontal"><Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="9"/></Trigger></Style.Triggers>
+  </Style>
+  <Style TargetType="MenuItem">
+   <Setter Property="Foreground" Value="#FAFAFA"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
+    <Border x:Name="Option" Background="Transparent" Padding="10,7" CornerRadius="7">
+     <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+    </Border>
+    <ControlTemplate.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Option" Property="Background" Value="#414141"/></Trigger></ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="ContextMenu">
+   <Setter Property="Padding" Value="5"/><Setter Property="FontSize" Value="14"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu">
+    <Border Background="#2B2B2B" BorderBrush="#414141" BorderThickness="1" CornerRadius="13" Padding="{TemplateBinding Padding}"><ItemsPresenter/></Border>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="CheckBox">
+   <Setter Property="Foreground" Value="#EEEEEE"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+    <DockPanel Background="Transparent" MinHeight="32">
+     <Border DockPanel.Dock="Right" x:Name="Switch" Width="38" Height="22" Background="#505050" CornerRadius="11" Margin="12,0,0,0">
+      <Ellipse Name="Knob" Fill="#E9E9E9" Width="16" Height="16" Margin="3" HorizontalAlignment="Left"/>
+     </Border>
+     <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+    </DockPanel>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="Switch" Property="Background" Value="#00A8ED"/><Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/><Setter TargetName="Knob" Property="Fill" Value="White"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Switch" Property="BorderBrush" Value="White"/><Setter TargetName="Switch" Property="BorderThickness" Value="1"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="Button">
+   <Setter Property="Foreground" Value="#F1F1F1"/><Setter Property="Padding" Value="12,7"/><Setter Property="Background" Value="#303030"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border x:Name="Box" CornerRadius="18" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Background" Value="#424242"/><Setter Property="Foreground" Value="White"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#ACACAC"/><Setter TargetName="Box" Property="BorderThickness" Value="1"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Icon" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+   <Setter Property="FontSize" Value="16"/><Setter Property="Width" Value="36"/><Setter Property="Height" Value="36"/>
+   <Setter Property="Padding" Value="0"/><Setter Property="Background" Value="Transparent"/>
+  </Style>
+  <Style TargetType="ListBox"><Setter Property="Foreground" Value="#EEEEEE"/>
+   <Setter Property="BorderThickness" Value="0"/><Setter Property="Background" Value="Transparent"/>
+   <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+   <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+   <Setter Property="ItemTemplate"><Setter.Value><DataTemplate>
+    <Border BorderBrush="#434343" BorderThickness="0,0,0,1" Padding="6,12">
+     <StackPanel>
+      <TextBlock Text="{Binding Title}" FontSize="12" Foreground="#ABBFCC" TextWrapping="Wrap"/>
+      <TextBlock Text="{Binding Body}" TextWrapping="Wrap" LineHeight="22" Margin="0,5,0,0"/>
+     </StackPanel>
+    </Border>
+   </DataTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Section" TargetType="TextBlock">
+   <Setter Property="Foreground" Value="#85D7FC"/><Setter Property="FontSize" Value="13"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,0,0,13"/>
+  </Style>
+  <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="#0CB1F4"/><Setter Property="Foreground" Value="#101920"/><Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style x:Key="SettingRow" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border Name="Bg" Background="Transparent" CornerRadius="8" Padding="4,10">
+     <DockPanel><TextBlock Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Foreground="#AFAFAF" DockPanel.Dock="Right"/><ContentPresenter/></DockPanel>
+    </Border>
+    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="#292929"/></Trigger></ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="TextBox">
+   <Setter Property="Background" Value="#242424"/><Setter Property="Foreground" Value="#FAFAFA"/>
+   <Setter Property="CaretBrush" Value="#0CAEF2"/><Setter Property="Padding" Value="10,8"/><Setter Property="BorderBrush" Value="#414141"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+    <Border Name="Field" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9">
+     <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
+    </Border>
+    <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="#119EDD"/></Trigger></ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="ListBoxItem">
+   <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+    <Border x:Name="Cell" Background="Transparent" Padding="5,0" CornerRadius="7"><ContentPresenter/></Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Cell" Property="Background" Value="#252525"/></Trigger>
+     <Trigger Property="IsSelected" Value="True"><Setter TargetName="Cell" Property="Background" Value="#173747"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="TabItem"><Setter Property="Foreground" Value="#F3F3F3"/><Setter Property="Visibility" Value="Collapsed"/></Style>
+ </Window.Resources>
+ <DockPanel>
+  <Border DockPanel.Dock="Left" Background="#131313" Padding="8,12">
+   <DockPanel>
+    <Button DockPanel.Dock="Bottom" Style="{StaticResource Icon}" Content="&#xE713;" Name="SettingsButton" ToolTip="Settings" Tag="4" Click="Navigate"/>
+    <StackPanel Name="Rail">
+     <Button Style="{StaticResource Icon}" Content="&#xE8BD;" ToolTip="Conversation" Tag="0" Click="Navigate"/>
+     <Button Style="{StaticResource Icon}" Content="&#xE81C;" ToolTip="Activity" Tag="1" Click="Navigate"/>
+     <Button Style="{StaticResource Icon}" Content="&#xE787;" ToolTip="Scheduled" Tag="5" Click="Navigate"/>
+     <Button Style="{StaticResource Icon}" Content="&#xE9D5;" ToolTip="Approvals" Tag="2" Click="Navigate" Name="Review"/>
+     <Button Style="{StaticResource Icon}" Content="&#xE8F1;" ToolTip="Memory" Tag="3" Click="Navigate"/>
+    </StackPanel>
+   </DockPanel>
+  </Border>
+  <DockPanel Margin="18,8,18,16" MaxWidth="820">
+   <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
+    <Button Name="Identity" HorizontalAlignment="Left" Background="Transparent" Padding="0,4" ToolTip="Open activity" Tag="1" Click="Navigate">
+     <StackPanel Orientation="Horizontal">
+      <Viewbox Name="Face" Width="40" Height="40" RenderTransformOrigin=".5,.5">
+       <Viewbox.RenderTransform><TranslateTransform/></Viewbox.RenderTransform>
+       <Canvas Width="100" Height="100">
+<Path Fill="#09B5F9" Data="M 49,4 C 78,4 98,22 98,47 C 98,73 78,90 49,90 Q 41,90 34,88 L 15,97 Q 9,99 11,93 L 15,78 C 7,70 2,60 2,47 C 2,21 22,4 49,4 Z"/>
+<Canvas x:Name="Eyes" Width="100" Height="94" RenderTransformOrigin=".5,.5">
+<Canvas.RenderTransform><TransformGroup><ScaleTransform/><TranslateTransform/></TransformGroup></Canvas.RenderTransform>
+<Rectangle Canvas.Left="29" Canvas.Top="31" Width="10" Height="18" RadiusX="5" RadiusY="5" Fill="#082134"/>
+<Rectangle Canvas.Left="61" Canvas.Top="31" Width="10" Height="18" RadiusX="5" RadiusY="5" Fill="#082134"/>
+</Canvas>
+<Path Stroke="#082134" StrokeThickness="5.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 38,60 Q 50,71 62,60"/>
+</Canvas>
+      </Viewbox>
+      <StackPanel Margin="10,0,0,0" VerticalAlignment="Center" MaxWidth="200">
+      <TextBlock Name="DotName" Text="Dot" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="16"/>
+      <TextBlock x:Name="Status" FontSize="12" Foreground="#ACACAC" Text="Connecting…"/>
+      </StackPanel>
+     </StackPanel>
+    </Button>
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
+     <Button Name="BackButton" Style="{StaticResource Icon}" Content="&#xE72B;" ToolTip="Back" Tag="0" Click="Navigate" Margin="0,0,8,0" Visibility="Collapsed"/>
+     <TextBlock Name="Heading" FontWeight="SemiBold" FontSize="19" VerticalAlignment="Center"/>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+     <Button Style="{StaticResource Icon}" Content="&#xE768;" Name="Pause" ToolTip="Pause" Click="PauseClick"/>
+     <Button Style="{StaticResource Icon}" Content="&#xE71A;" Name="Stop" ToolTip="Emergency stop" Click="StopClick"/>
+     <Button Name="Bell" Style="{StaticResource Icon}" Content="&#xEA8F;" ToolTip="Notifications" Tag="6" Click="Navigate"/>
+    </StackPanel>
+   </Grid>
+   <TextBlock DockPanel.Dock="Bottom" Name="Notice" TextWrapping="Wrap" Foreground="#F2CE84" FontSize="13" Margin="6,6,6,0"/>
+   <TabControl Foreground="#F3F3F3" Name="Tabs" BorderThickness="0" Background="Transparent" Padding="0">
+    <TabItem Header=""><DockPanel>
+     <Border DockPanel.Dock="Bottom" Background="#242424" BorderBrush="#434343" BorderThickness="1" CornerRadius="26" Margin="1,12,1,0" Padding="8">
+      <DockPanel>
+       <Button Style="{StaticResource Icon}" Content="&#xE710;" ToolTip="Suggestions" Click="ToolsClick">
+        <Button.ContextMenu><ContextMenu>
+         <MenuItem Header="Check my computer" Tag="How is my computer running?" Click="ChooseTool"/>
+         <MenuItem Header="Review my homelab" Tag="Is anything in my homelab unhealthy?" Click="ChooseTool"/>
+         <MenuItem Header="Recent Outlook mail" Tag="/outlook" Click="ChooseTool"/>
+         <MenuItem Header="Research a topic" Tag="Look up " Click="ChooseTool"/>
+         <Separator/>
+         <MenuItem Header="Remember something" Tag="Remember that " Click="ChooseTool"/>
+         <MenuItem Header="Create a note" Tag="Make a note about " Click="ChooseTool"/>
+         <MenuItem Header="Set a reminder" Tag="Remind me in 15 minutes to " Click="ChooseTool"/>
+         <MenuItem Header="Keep an eye on something" Tag="Keep an eye on " Click="ChooseTool"/>
+        </ContextMenu></Button.ContextMenu>
+       </Button>
+       <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Background="#0CAEF2" Foreground="#161616" Content="&#xE74A;" ToolTip="Send" Click="SendClick"/>
+       <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE720;" Name="Mic" ToolTip="Dictate locally" Click="Dictate"/>
+       <Grid>
+        <TextBlock Name="Hint" Text="Send a message" Margin="10,0" VerticalAlignment="Center" Foreground="#ACACAC"/>
+        <TextBox Name="Input" MaxLength="1500" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" TextWrapping="Wrap"
+         MaxLines="5" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Message" PreviewKeyDown="MessageKey" TextChanged="Typing"/>
+       </Grid>
+      </DockPanel>
+     </Border>
+     <DockPanel Name="ReplyBar" DockPanel.Dock="Bottom" Margin="6" Visibility="Collapsed">
+      <Button DockPanel.Dock="Right" Content="×" Click="ClearReply" ToolTip="Cancel reply"/>
+      <TextBlock Name="Quoted" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#80D8FF"/>
+     </DockPanel>
+     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlignment="Center">
+      <Button Name="Older" Visibility="Collapsed" Content="Earlier messages" Click="PageChat"/>
+      <Button Name="Newer" Visibility="Collapsed" Content="Newer messages" Click="PageChat"/>
+      <Button Name="Latest" Visibility="Collapsed" Content="Latest" Click="PageChat"/>
+     </StackPanel>
+     <Button DockPanel.Dock="Bottom" Name="Pending" Content="Review changes" Tag="2" Click="Navigate" Visibility="Collapsed"/>
+     <Grid>
+      <StackPanel Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center">
+       <TextBlock Foreground="#F3F3F3" Name="Welcome" Text="What can I take care of?" FontSize="21" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,20"/>
+       <WrapPanel HorizontalAlignment="Center">
+        <Button Content="Check my PC" Tag="health" Click="ActionClick"/>
+        <Button Content="Set a reminder" Tag="remind" Click="ActionClick" Margin="8,0"/>
+       </WrapPanel>
+      </StackPanel>
+      <ListBox Name="Chat" ScrollViewer.ScrollChanged="ChatScrolled" ScrollViewer.CanContentScroll="False" Visibility="Collapsed" AutomationProperties.Name="Conversation">
+       <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value></Setter>
+       </Style></ListBox.ItemContainerStyle>
+       <ListBox.ItemTemplate><DataTemplate>
+        <StackPanel>
+         <TextBlock Name="Time" Foreground="#ADADAD" FontSize="12" Text="{Binding Stamp}" HorizontalAlignment="Center" Margin="0,15,0,10"/>
+         <StackPanel Name="Row" HorizontalAlignment="Left" Margin="0,2,52,2">
+          <Border x:Name="Bubble" Padding="14,9" Background="#2B2B2B" CornerRadius="18" ToolTip="{Binding Title}" MouseRightButtonUp="MessageMenu">
+           <StackPanel>
+            <Border Name="QuoteBox" Margin="0,0,0,5" Background="#26000000" BorderBrush="#DDFFFFFF" BorderThickness="3,0,0,0"
+                    CornerRadius="2,6,6,2" Padding="7,4" Cursor="Hand" MouseLeftButtonUp="ReferenceClick">
+             <local:ReplyReference Foreground="White" MaxWidth="265" HorizontalAlignment="Left" TextTrimming="CharacterEllipsis" FontSize="12"/>
+            </Border>
+            <local:ReplyBody/>
+           </StackPanel>
+          </Border>
+          <Border Name="Reaction" CornerRadius="14" Padding="6,3" HorizontalAlignment="Left" Margin="8,-4,8,1" Background="#393939"
+                  BorderBrush="#181818" BorderThickness="2" MouseLeftButtonUp="ReactionClick" Cursor="Hand" ToolTip="Remove reaction">
+           <local:ReactionIcon/>
+          </Border>
+          <TextBlock Name="Receipt" Text="{Binding Delivery}" FontSize="11" Margin="9,2,8,4" Foreground="#B4B4B4"/>
+         </StackPanel>
+        </StackPanel>
+        <DataTemplate.Triggers>
+         <DataTrigger Binding="{Binding Mine}" Value="True">
+          <Setter TargetName="Row" Property="HorizontalAlignment" Value="Right"/>
+          <Setter TargetName="Bubble" Property="Background" Value="#00A8F2"/>
+          <Setter TargetName="Row" Property="Margin" Value="52,3,0,5"/>
+          <Setter TargetName="Reaction" Property="HorizontalAlignment" Value="Right"/>
+          <Setter TargetName="Receipt" Property="HorizontalAlignment" Value="Right"/>
+         </DataTrigger>
+         <DataTrigger Binding="{Binding Stamp}" Value=""><Setter TargetName="Time" Property="Visibility" Value="Collapsed"/></DataTrigger>
+         <DataTrigger Binding="{Binding Quote}" Value=""><Setter TargetName="QuoteBox" Property="Visibility" Value="Collapsed"/></DataTrigger>
+         <DataTrigger Binding="{Binding Reaction}" Value=""><Setter TargetName="Reaction" Property="Visibility" Value="Collapsed"/></DataTrigger>
+         <DataTrigger Binding="{Binding Delivery}" Value=""><Setter TargetName="Receipt" Property="Visibility" Value="Collapsed"/></DataTrigger>
+         <DataTrigger Binding="{Binding Receipt}" Value="Read"><Setter TargetName="Receipt" Property="Foreground" Value="#62C9FF"/></DataTrigger>
+         <DataTrigger Binding="{Binding Receipt}" Value="Responded"><Setter TargetName="Receipt" Property="Foreground" Value="#62C9FF"/></DataTrigger>
+        </DataTemplate.Triggers>
+       </DataTemplate></ListBox.ItemTemplate>
+      </ListBox>
+     </Grid>
+    </DockPanel></TabItem>
+    <TabItem Header="Activity"><DockPanel>
+     <StackPanel DockPanel.Dock="Bottom" Margin="0,12">
+      <TextBlock Text="{Binding SelectedItem.Detail,ElementName=Tasks}" Margin="8" Foreground="#ACACAC"/>
+      <WrapPanel Name="TaskActions" Visibility="Collapsed"><Button Content="Cancel task" Tag="cancel" Click="ActionClick"/>
+      </WrapPanel>
+     </StackPanel>
+     <Grid><TextBlock Name="NoTasks" Text="No activity yet" Foreground="#A9A9A9" HorizontalAlignment="Center" VerticalAlignment="Center"/><ListBox Name="Tasks" SelectionChanged="SelectionChanged"/></Grid>
+    </DockPanel></TabItem>
+    <TabItem Header="Approvals"><DockPanel>
+     <StackPanel Name="ApprovalActions" Visibility="Collapsed" DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button Name="Revise" Visibility="Collapsed" Content="Edit reply" Click="EditReply" Margin="0,0,8,0"/>
+      <Button Content="Deny" Tag="deny" Click="ActionClick" Margin="0,0,8,0"/>
+      <Button Name="Approve" Content="Approve selected" Background="#0CAEF2" Foreground="#161616" Tag="approve" Click="ActionClick"/>
+     </StackPanel>
+     <Grid>
+      <TextBlock Name="NothingPending" Text="No pending approvals" Foreground="#ACACAC" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      <ListBox Name="Approvals" SelectionChanged="SelectionChanged"/>
+     </Grid>
+    </DockPanel></TabItem>
+    <TabItem Header="Memory"><DockPanel>
+     <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+      <TextBox Name="Fact" MaxLength="1400" AutomationProperties.Name="Memory"/>
+      <WrapPanel HorizontalAlignment="Right" Margin="0,8,0,0">
+       <Button Content="Export" Tag="export" Click="ActionClick"/><Button Name="Forget" Visibility="Collapsed" Content="Forget" Tag="forget" Click="ActionClick" Margin="6,0"/>
+       <Button Name="EditFact" Visibility="Collapsed" Content="Update" Tag="edit" Click="ActionClick"/><Button Content="Add" Style="{StaticResource Primary}" Tag="add" Click="ActionClick" Margin="6,0"/>
+      </WrapPanel>
+     </StackPanel>
+     <Grid><TextBlock Name="NoMemory" Text="No saved memories" Foreground="#A9A9A9" HorizontalAlignment="Center" VerticalAlignment="Center"/><ListBox Name="Memory" SelectionChanged="MemorySelected"/></Grid>
+    </DockPanel></TabItem>
+    <TabItem Header="Settings"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="4,8,6,12">
+     <TextBlock Style="{StaticResource Section}" Text="Profile"/>
+     <TextBlock Text="Name"/>
+     <TextBox Name="ProfileName" MaxLength="24" Margin="0,6,0,14"/>
+     <TextBlock Text="Custom instructions"/>
+     <TextBox Name="Instructions" MaxLength="1500" MinLines="3" MaxLines="8" VerticalScrollBarVisibility="Auto" AcceptsReturn="True" TextWrapping="Wrap" Margin="0,6,0,10"/>
+     <Button Content="Save profile" Tag="profile" Click="ActionClick" HorizontalAlignment="Right" Style="{StaticResource Primary}"/>
+     <Separator Background="#393939" Margin="0,20,0,18"/>
+     <TextBlock Style="{StaticResource Section}" Text="On this device"/>
+     <CheckBox Name="Speak" Content="Read new replies aloud" Margin="0,0,0,6"/>
+     <StackPanel Name="Observation" Visibility="Collapsed" Margin="0,0,0,8">
+      <CheckBox Name="ObserveApps" Content="Notice routines" Click="ObservationClick"/>
+      <TextBlock Foreground="#A9A9A9" FontSize="13" TextWrapping="Wrap" Margin="0,2,38,0" Text="Uses foreground app names and approved check types. Turning this off clears saved samples."/>
+     </StackPanel>
+     <Button Style="{StaticResource SettingRow}" Content="Notifications" Tag="6" Click="Navigate"/>
+     <Button Style="{StaticResource SettingRow}" Name="BotSettings" Content="Discord" Tag="7" Click="Navigate" Visibility="Collapsed"/>
+     <Button Name="UpdateButton" Style="{StaticResource SettingRow}" Content="Check for updates" Click="UpdateClick"/>
+     <Button Style="{StaticResource SettingRow}" Content="Connected devices" Tag="8" Click="Navigate"/>
+     <TextBlock Name="Model" TextWrapping="Wrap" FontSize="13" Foreground="#A9A9A9" Margin="0,16,0,0" LineHeight="20"/>
+    </StackPanel></ScrollViewer></TabItem>
+    <TabItem Header="Scheduled"><DockPanel>
+     <WrapPanel DockPanel.Dock="Bottom" Name="ScheduleActions" Visibility="Collapsed">
+      <Button Name="ScheduleToggle" Content="Pause or resume" Tag="toggle" Click="ActionClick"/>
+      <Button Content="Cancel schedule" Tag="unschedule" Margin="8,0" Click="ActionClick"/>
+     </WrapPanel>
+     <Grid><TextBlock Name="NoScheduled" Text="Nothing scheduled" Foreground="#A9A9A9" HorizontalAlignment="Center" VerticalAlignment="Center"/><ListBox Name="Scheduled" SelectionChanged="SelectionChanged"/></Grid>
+    </DockPanel></TabItem>
+    <TabItem Header="Notifications"><StackPanel Margin="4,8">
+     <TextBlock Text="Notify me about" Foreground="#8AD9FF" FontWeight="SemiBold" Margin="0,0,0,14"/>
+     <CheckBox Name="Replies" Content="Replies" IsChecked="True" Margin="0,0,0,18"/>
+     <CheckBox Name="Reminders" Content="Reminders" IsChecked="True" Margin="0,0,0,18"/>
+     <CheckBox Name="Requests" Content="Approvals" IsChecked="True" Margin="0,0,0,18"/>
+     <CheckBox Name="Findings" Content="Monitoring alerts" IsChecked="True" Margin="0,0,0,18"/>
+     <Separator Background="#383838" Margin="0,4,0,22"/>
+     <CheckBox Name="Mute" Content="Mute all notifications on this device"/>
+     <TextBlock Name="NotificationState" Foreground="#ACACAC" FontSize="13" Margin="0,14,0,0" TextWrapping="Wrap"/>
+    </StackPanel></TabItem>
+    <TabItem Header="Discord"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="4,8">
+     <TextBlock Name="BotStatus" FontWeight="SemiBold" Foreground="#8AD9FF" Margin="0,0,0,12"/>
+     <StackPanel Name="BotSetup">
+      <TextBlock Foreground="#C8C8C8" TextWrapping="Wrap" Text="Message Dots in #agent, reply to it, or mention it anywhere on this server. Only the owner can ask questions."/>
+      <TextBlock Margin="0,18,0,6" Text="#agent channel ID or link"/>
+      <TextBox Name="ChannelLink" MaxLength="140" AutomationProperties.Name="#agent channel ID or link"/>
+      <TextBlock Margin="0,14,0,6" Text="Your user ID (leave blank for the bot owner)"/>
+      <TextBox Name="OwnerId" MaxLength="20" AutomationProperties.Name="Your Discord user ID"/>
+      <TextBlock Margin="0,14,0,6" Text="Bot token"/>
+      <PasswordBox Name="BotToken" MaxLength="256" AutomationProperties.Name="Bot token" Background="#222222" BorderBrush="#434343" Padding="8" Foreground="White" CaretBrush="#0CAEF2"/>
+      <TextBlock Margin="0,12" Foreground="#ACACAC" FontSize="13" TextWrapping="Wrap" Text="Use /dots for a private, one-time question. Public replies always go to #agent with a link to the source."/>
+      <Button Style="{StaticResource Primary}" Content="Connect Discord" Click="ConnectDiscord" HorizontalAlignment="Left"/>
+     </StackPanel>
+     <StackPanel Name="ServerSettings" Visibility="Collapsed" Margin="0,4,0,20">
+      <CheckBox Name="MonitorServer" Content="Watch for server problems" Click="MonitoringClick"/>
+      <TextBlock Text="Checks new messages in accessible channels. Replies wait for your approval." TextWrapping="Wrap" Foreground="#B4B4B4" FontSize="13" Margin="0,4,36,0"/>
+     </StackPanel>
+     <Button Name="DisconnectBot" Content="Disconnect Discord" Click="DisconnectDiscord" HorizontalAlignment="Left" Visibility="Collapsed"/>
+    </StackPanel></ScrollViewer></TabItem>
+    <TabItem Header="Connected devices"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="4,8,6,10">
+     <TextBlock Name="Mode" Style="{StaticResource Section}"/>
+     <StackPanel Name="QrPanel" Visibility="Collapsed" Margin="0,0,0,14">
+      <Image Name="PairQr" Width="224" Height="224" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="NearestNeighbor" AutomationProperties.Name="Single-use pairing QR code"/>
+      <TextBlock Name="QrHint" Foreground="#BFBFBF" Margin="0,10,0,0" TextWrapping="Wrap"/>
+     </StackPanel>
+     <WrapPanel>
+      <Button Name="GetCode" Content="Get code" Tag="code" Click="ActionClick" Style="{StaticResource Primary}"/>
+      <Button Content="Pair laptop" Tag="pair" Click="ActionClick" Margin="8,0"/>
+      <Button Content="Local host" Tag="local" Click="ActionClick"/>
+     </WrapPanel>
+     <TextBox Name="Pairing" Margin="0,12,0,0" TextWrapping="Wrap" AutomationProperties.Name="Pairing details"/>
+     <TextBlock Text="Use the full line for manual pairing." Foreground="#A9A9A9" FontSize="13" Margin="0,6,0,0"/>
+     <Separator Background="#393939" Margin="0,22,0,18"/>
+     <StackPanel Name="LocalDevices">
+     <TextBlock Style="{StaticResource Section}" Text="Paired devices"/>
+     <ListBox Name="Devices" SelectionChanged="SelectionChanged" MaxHeight="220"/>
+     <Button HorizontalAlignment="Right" Content="Revoke access" Tag="revoke" Click="ActionClick" Margin="0,8,0,0" Name="Revoke" Visibility="Collapsed"/>
+     <Separator Background="#393939" Margin="0,22,0,12"/>
+     <Button Content="Back up local data" Tag="backup" Click="ActionClick" HorizontalAlignment="Left"/>
+     </StackPanel>
+    </StackPanel></ScrollViewer></TabItem>
+   </TabControl>
+  </DockPanel>
+ </DockPanel>
+</Window>
