@@ -1,4 +1,6 @@
-# Dots 0.5.14
+# Dots
+
+This project is archived. Download the [final Windows and Android build](https://github.com/ShahmLabs/Dots/releases/tag/v0.5.21) or browse the historical Android packages on the same release page.
 
 Dots streams replies, reviews changes as a plan, searches Discord across channels and supports QR pairing.
 
@@ -95,3 +97,10 @@ Install Dots.apk once and pair it. In Dots Settings → App updates → Install 
 For a new APK, increment versionCode and versionName in Android/app/build.gradle and run Build-Dots.ps1 with the same signing key. The build publishes the APK to Data/updates under its numeric version code. The running host serves the highest code to paired devices without a restart. Dots verifies the download hash, package name, version and signing certificate before installing.
 
 To rebuild from a clean Git checkout use PowerShell 7, .NET 8 SDK, JDK 21, Gradle 8.11.1 and ANDROID_HOME with SDK 35 and build tools 35.0.0. Close running builds first. Run `./Build-Dots.ps1` with Gradle on PATH or supply -Gradle with the full path to gradle.bat. The release contains self-contained Windows x64 binaries, the APK, checks, hashes and a source archive from HEAD.
+
+
+## Public distribution
+
+The example Discord channel ID is 123456789012345678. Replace it consistently before building for your server. The Android client is a debug build. Twemoji artwork retains its CC BY 4.0 license.
+
+This repository is archived. The 0.5.21 release was rebuilt from the public sources. The older 0.5.14 distribution is excluded because the Windows executable did not match its recorded checksum.

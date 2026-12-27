@@ -12,3 +12,11 @@ local.properties
 *.key
 settings.json
 /Data/
+.env
+*.env
+*.dpapi
+*.keystore
+*.pem
+*.sqlite*
+__pycache__/
+target/

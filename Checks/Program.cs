@@ -218,15 +218,15 @@ using (var a = Start())
     Check(Vote("👍").Reaction == "👍" && Call().Chat.Single(m => m.Id == messageId).Reaction == "👍" &&
         Vote("😂").Reaction == "😂" && Vote("😂").Reaction == "", "paired reactions add, replace and toggle across clients");
     var botFile = Path.Combine(root, "discord.key");
-    const string ids = "123456789012345678 123456789012345678 123456789012345678";
+    const string ids = "123456789012345671 123456789012345672 123456789012345673";
     Check(Call("discord-connect", "invalid", ids).Notice.StartsWith("Check") && !File.Exists(botFile), "reject invalid bot setup before saving");
     var protectedValue = Convert.ToBase64String(System.Security.Cryptography.ProtectedData.Protect(
         System.Text.Encoding.UTF8.GetBytes("local-fixture-only-00000"), null, System.Security.Cryptography.DataProtectionScope.CurrentUser));
     Check(a.Handle(new("discord-connect", protectedValue, ids, paired.Secret), false).Notice == "Action unavailable." &&
         !File.Exists(botFile), "a paired device cannot connect a bot");
     Check(!DiscordChannel.Configure(botFile, new("discord-connect", protectedValue, "0 0 0")) &&
-        DiscordChannel.Configure(botFile, new("discord-connect", protectedValue, "0 123456789012345678 0")) &&
-        File.ReadAllLines(botFile)[0] == "123456789012345678", "derive server and personal owner only when a channel is supplied");
+        DiscordChannel.Configure(botFile, new("discord-connect", protectedValue, "0 123456789012345672 0")) &&
+        File.ReadAllLines(botFile)[0] == "123456789012345672", "derive server and personal owner only when a channel is supplied");
     Call("discord-disconnect");
     Check(DiscordChannel.Configure(botFile, new("discord-connect", protectedValue, ids)) &&
         File.ReadAllLines(botFile).SequenceEqual(new[] { ids.Split(' ')[1], protectedValue, ids.Split(' ')[0], ids.Split(' ')[2] }), "protected Discord binding and channel order");
@@ -244,7 +244,7 @@ using (var a = Start())
             "pairing and reaction UI still work under load");
         var blocked = Local("send", "Check my PC");
         Check(!blocked.Accepted && blocked.Chat.All(m => !m.Mine), "busy gaming rejects a send without claiming receipt");
-        Check(Local("discord-connect", protectedValue, "0 123456789012345678 0").DiscordStatus.StartsWith("Saved") &&
+        Check(Local("discord-connect", protectedValue, "0 123456789012345672 0").DiscordStatus.StartsWith("Saved") &&
             Local("discord-disconnect").DiscordStatus == "Not connected", "bot setup waits for resource pressure to clear");
         context = context with { FreeVramMiB = 512 };
         busy.Tick();
@@ -300,24 +300,24 @@ using (var a = Start())
     Check(Send("/discord send Hello").Approvals.Length == 0 && ApprovedPosts() == beforePosts + 1,
         "requested Discord message queues without review");
     var post = DiscordChannel.Preview(root, "send Hello");
-    File.WriteAllLines(Path.Combine(root, "discord.key"), ["123456789012345678", "fixture"]);
+    File.WriteAllLines(Path.Combine(root, "discord.key"), ["123456789012345679", "fixture"]);
     Check(post != null && DiscordChannel.Preview(root, post.Content) != post, "changed Discord destination invalidates queued post");
-    File.WriteAllLines(Path.Combine(root, "discord.key"), [DiscordBot.AgentChannel.ToString(), "fixture", "123456789012345678", "123456789012345678"]);
+    File.WriteAllLines(Path.Combine(root, "discord.key"), [DiscordBot.AgentChannel.ToString(), "fixture", "123456789012345678", "123456789012345679"]);
     Check(Send("/discord poll Incomplete|One").Approvals.Length == 0 && ApprovedPosts() == beforePosts + 1, "reject incomplete Discord polls");
     Check(Send("/discord poll Ready?|Yes|No").Approvals.Length == 0 && ApprovedPosts() == beforePosts + 2, "requested polls queue directly");
-    const string sourceLink = "https://discord.com/channels/123456789012345678/123456789012345678/123456789012345678";
+    const string sourceLink = "https://discord.com/channels/123456789012345678/223456789012345678/323456789012345678";
     var requested = await a.DiscordReply("!dots reply " + sourceLink + " Thanks", false, default);
     Check(requested == "Queued for #agent." && Call().Approvals.Length == 0 && ApprovedPosts() == beforePosts + 3,
         "owner-requested replies queue in #agent without review");
     Check(DiscordChannel.RequestedPost("Please send this to Discord", "/discord send Hello") &&
         !DiscordChannel.RequestedPost("Explain this Discord message", "/discord send Hello") &&
         !DiscordChannel.RequestedPost("Send this to Discord", "/discord delete 123") &&
-        Decide(Send("/discord react 123456789012345678 👍").Approvals.Single(), "deny").Approvals.Length == 0,
+        Decide(Send("/discord react 323456789012345678 👍").Approvals.Single(), "deny").Approvals.Length == 0,
         "only explicit posting requests skip review");
-    Check((await a.DiscordReply("!dots delete 123456789012345678", true, default))?.Contains("read-only") == true &&
+    Check((await a.DiscordReply("!dots delete 323456789012345678", true, default))?.Contains("read-only") == true &&
         Call().Approvals.Length == 0 && DiscordChannel.Preview(root, "edit " + sourceLink + " Hi") == null &&
-        DiscordChannel.Preview(root, "reply " + sourceLink.Replace("123456789012345678", "123456789012345678") + " Hi") == null &&
-        DiscordChannel.Preview(root, "react 123456789012345678 👍") != null,
+        DiscordChannel.Preview(root, "reply " + sourceLink.Replace("123456789012345678", "123456789012345679") + " Hi") == null &&
+        DiscordChannel.Preview(root, "react 323456789012345678 👍") != null,
         "private requests stay read-only and changes stay inside #agent on the configured server");
     var newCode = Call("code").Secret.Split(' ').Last();
     a.Handle(new("pair", newCode, "test"), false);
@@ -473,13 +473,13 @@ using (var agent = Planner())
     Check(await agent.DiscordReply("/discord preview " + screenshot, true, default) == "summary #123456789012345678|True" &&
         DiscordReads.Command("/discord preview send hello") == null && DiscordReads.Command("/discord coverage") == "coverage",
         "private previews use public formatting and accept reads only");
-    const string messageUrl = "https://discord.com/channels/123456789012345678/123456789012345678/123456789012345678";
+    const string messageUrl = "https://discord.com/channels/123456789012345678/223456789012345678/323456789012345678";
     Check(await agent.DiscordReply("<#123456789012345678> summarise the last message?", false, default, 42) ==
             "latest-summary #123456789012345678|True|skip:42" &&
         DiscordReads.Command("summarize the newest post in #wud-alerts", true) == "latest-summary #wud-alerts" &&
         DiscordReads.Command(DiscordBot.Contextualize("read the latest message", 123456789012345678), true) == "latest #123456789012345678" &&
         DiscordReads.Command("summarize the last message in #ops yesterday", true) == "history-latest-summary #ops yesterday" &&
-        DiscordReads.Command("summarise " + messageUrl, true) == "summarize-message 123456789012345678/123456789012345678/123456789012345678" &&
+        DiscordReads.Command("summarise " + messageUrl, true) == "summarize-message 123456789012345678/223456789012345678/323456789012345678" &&
         DiscordReads.Command("post the last message in #ops", true) == null &&
         DiscordReads.UpdateSummary("Docker Updates Available example-app · Image update abc → def Status: Update available") ==
             "WUD reported a Docker image update for `example-app`.",
@@ -492,15 +492,15 @@ using (var agent = Planner())
         DiscordReads.FollowUp("context for result 3", messageUrl, report) == null &&
         DiscordReads.FollowUp("reactions #ops", messageUrl, report) == "reactions #ops" &&
         await agent.DiscordReply(DiscordReads.FollowUp("context for result 2", messageUrl, report)!, false, default) ==
-            "context 123456789012345678/123456789012345678/123456789012345678|True",
+            "context 123456789012345678/223456789012345678/323456789012345679|True",
         "reply follow-ups select the actual result, skip the source question and never guess between links");
-    Check(DiscordReads.Command("reactions on " + messageUrl, true) == "reactions 123456789012345678/123456789012345678/123456789012345678" &&
-        DiscordReads.Command("context around " + messageUrl, true) == "context 123456789012345678/123456789012345678/123456789012345678" &&
-        DiscordReads.Command("replies to " + messageUrl + " page:2", true) == "replies 123456789012345678/123456789012345678/123456789012345678 page:2",
+    Check(DiscordReads.Command("reactions on " + messageUrl, true) == "reactions 123456789012345678/223456789012345678/323456789012345678" &&
+        DiscordReads.Command("context around " + messageUrl, true) == "context 123456789012345678/223456789012345678/323456789012345678" &&
+        DiscordReads.Command("replies to " + messageUrl + " page:2", true) == "replies 123456789012345678/223456789012345678/323456789012345678 page:2",
         "context and reply pages stay anchored to the linked message");
     Check((await agent.DiscordReply("next page", true, default))?.Contains("aren’t saved") == true,
         "one-time questions do not reuse public searches");
-    Check(await agent.DiscordReply(messageUrl, true, default) == "message 123456789012345678/123456789012345678/123456789012345678|False" &&
+    Check(await agent.DiscordReply(messageUrl, true, default) == "message 123456789012345678/223456789012345678/323456789012345678|False" &&
         DiscordReads.Sensitive(messageUrl + " password") && agent.Handle(new("state"), true).Chat.Length == countBefore,
         "message links are readable privately without treating unrelated sensitive text as safe");
     agent.Handle(new("monitor-server", "on"), true);
@@ -662,10 +662,10 @@ Check(DiscordReads.Command("channels page:2", true) == "channels page:2" &&
     DiscordReads.ListPage("Channels", names, 2, false).Contains("room-10") &&
     !DiscordReads.ListPage("Channels", names, 2, true).Contains("room-"),
     "private list paging preserves archive filters and keeps names out of public replies");
-const string threadUrl = "https://discord.com/channels/123456789012345678/123456789012345678";
+const string threadUrl = "https://discord.com/channels/123456789012345678/223456789012345678";
 Check(DiscordReads.Command("archived posts #support", true) == "archived #support" &&
     DiscordReads.Command("list active threads in #ops", true) == "threads #ops" &&
-    DiscordReads.Command("search " + threadUrl + " for outage", true) == "search #123456789012345678/123456789012345678 outage" &&
+    DiscordReads.Command("search " + threadUrl + " for outage", true) == "search #123456789012345678/223456789012345678 outage" &&
     DiscordReads.Command("search " + threadUrl + " #ops for outage", true) == null,
     "scope forum and archived thread queries without widening mixed searches");
 Check(DiscordBot.PublicReply(1,2,3,"text") == "Refrence: https://discord.com/channels/1/2/3\ntext" &&
