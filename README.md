@@ -1,4 +1,6 @@
-# Dots 0.5.14
+# Dots
+
+This project is archived. Download the [final Windows and Android build](https://github.com/ShahmLabs/Dots/releases/tag/v0.5.21) or browse the historical Android packages on the same release page.
 
 Dots streams replies, reviews changes as a plan, searches Discord across channels and supports QR pairing.
 
